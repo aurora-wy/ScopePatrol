@@ -2,10 +2,11 @@
 """
 构建统一 6 类数据集:合并 group1_large + group2_small → cleansight-yolo/unified_6cls/
 
+group2_small 先原位洗成 3 类(已是 3 类则跳过),再合并。两边顺序不同也不会得到两套 id。
 类别映射(统一 id,追加式,以后加类只能加在末尾):
   group1_large: hand=0, scope_control_body=1, scope_mid_section=2(不变)
-  group2_small: syringe 0→3, scope_distal_end 2→4, short_brush 3→5
-  丢弃: air_gun(1)、brush_tip_out(4)(见 pj 设定)
+  group2_small(清洗后): syringe 0→3, scope_distal_end 1→4, short_brush 2→5
+  清洗时丢弃 air_gun、brush_tip_out(见 pj 设定)
 
 关键语义:
   - 同一帧在两组都有标注 → 两个文件的框合并进一个标签(这是"合并"的本意)
@@ -18,16 +19,19 @@
 import os
 import shutil
 import stat
-import sys
 from pathlib import Path
 
 from utils.common import DATASETS
 
 SRC_GROUPS = {"group1_large": {0: 0, 1: 1, 2: 2},   # 原 id -> 统一 id
-              "group2_small": {0: 3, 2: 4, 3: 5}}   # air_gun/brush_tip_out 不在表中=丢弃
+              "group2_small": {0: 3, 1: 4, 2: 5}}   # 清洗后的 3 类
 NAMES = ["hand", "scope_control_body", "scope_mid_section",
          "syringe", "scope_distal_end", "short_brush"]
+GROUP2_NAMES = ["syringe", "scope_distal_end", "short_brush"]
+# 清洗前 5 类 id。1=air_gun、4=brush_tip_out 不在表中。
+GROUP2_CLEAN = {0: 0, 2: 1, 3: 2}
 OUT = DATASETS / "unified_6cls"
+GROUP2 = DATASETS / "group2_small"
 SPLITS = ("train", "val", "test")
 
 
@@ -48,6 +52,61 @@ def link_or_copy(src: Path, dst: Path):
         shutil.copy2(src, dst)        # 跨盘等场景的最后手段
 
 
+def yolo_data_yaml(names) -> str:
+    body = "\n".join(f"  {i}: {n}" for i, n in enumerate(names))
+    return ("path: .\ntrain: images/train\nval: images/val\ntest: images/test\n"
+            f"nc: {len(names)}\nnames:\n{body}\n")
+
+
+def group2_label_has_old_ids() -> bool:
+    """清洗后的标签只有 0/1/2。出现更大的 id 说明还是原来的 5 类。"""
+    for split in SPLITS:
+        lbl_dir = GROUP2 / "labels" / split
+        if not lbl_dir.exists():
+            continue
+        for txt in lbl_dir.glob("*.txt"):
+            for line in txt.read_text(encoding="utf-8").splitlines():
+                p = line.split()
+                if p and int(p[0]) > 2:
+                    return True
+    return False
+
+
+def clean_group2():
+    """原位把 group2_small 收成 3 类。标签已清洗时只补 data.yaml,不会把新 id 再映射一次。"""
+    yaml_path = GROUP2 / "data.yaml"
+    text = yaml_path.read_text(encoding="utf-8") if yaml_path.exists() else ""
+    old_ids = group2_label_has_old_ids()
+    stale_yaml = any(s in text for s in ("air_gun", "brush_tip_out"))
+    if not old_ids and not stale_yaml:
+        print("group2_small 已是 3 类,跳过清洗")
+        return
+    if not old_ids:
+        yaml_path.write_text(yolo_data_yaml(GROUP2_NAMES), encoding="utf-8")
+        print("group2_small 标签已是 3 类,已更新 data.yaml")
+        return
+    kept = dropped = 0
+    for split in SPLITS:
+        lbl_dir = GROUP2 / "labels" / split
+        if not lbl_dir.exists():
+            continue
+        for txt in lbl_dir.glob("*.txt"):
+            lines = []
+            for line in txt.read_text(encoding="utf-8").splitlines():
+                p = line.split()
+                if len(p) < 5:
+                    continue
+                new = GROUP2_CLEAN.get(int(p[0]))
+                if new is None:
+                    dropped += 1
+                    continue
+                lines.append(f"{new} " + " ".join(p[1:5]))
+                kept += 1
+            txt.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
+    (GROUP2 / "data.yaml").write_text(yolo_data_yaml(GROUP2_NAMES), encoding="utf-8")
+    print(f"group2_small 已洗成 3 类: kept={kept} dropped={dropped}")
+
+
 def remap_label(txt: Path) -> list[str]:
     out = []
     for line in txt.read_text(encoding="utf-8").splitlines():
@@ -63,6 +122,7 @@ def remap_label(txt: Path) -> list[str]:
 
 def main():
     global SRC_GROUPS_CURRENT
+    clean_group2()
     if OUT.exists():
         _rmtree_retry(OUT)
     stats = {s: {"frames": 0, "boxes": 0, "dropped": 0} for s in SPLITS}
@@ -111,11 +171,7 @@ def main():
                 stats[split]["frames"] += 1
                 stats[split]["boxes"] += len(lines)
 
-    names = "\n".join(f"  {i}: {n}" for i, n in enumerate(NAMES))
-    (OUT / "data.yaml").write_text(
-        f"path: {OUT.resolve()}\n"
-        f"train: images/train\nval: images/val\ntest: images/test\n"
-        f"nc: {len(NAMES)}\nnames:\n{names}\n", encoding="utf-8")
+    (OUT / "data.yaml").write_text(yolo_data_yaml(NAMES), encoding="utf-8")
 
     print(f"\n=== 统一数据集已生成: {OUT} ===")
     for s in SPLITS:

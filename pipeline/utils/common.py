@@ -11,3 +11,29 @@ CONFIG_PATH = PKG_ROOT / "config.yaml"
 def load_config() -> dict:
     import yaml                                    # 懒加载:纯分析脚本(04 GT 侧)本机可跑
     return yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+
+
+def install_dataset_path_fix() -> None:
+    """让 data.yaml 的 path: . 相对该文件所在目录,而不是进程的当前目录。不改数据集文件。"""
+    import os
+    import sys
+    import ultralytics.data.utils as du
+
+    orig = du.check_det_dataset
+    if getattr(orig, "_sp_fixed", False):
+        return
+
+    def check_det_dataset(dataset, autodownload=True, split=""):
+        file = Path(str(dataset))
+        cwd = os.getcwd()
+        if file.suffix in {".yaml", ".yml"} and file.is_file():
+            os.chdir(file.parent)
+        try:
+            return orig(dataset, autodownload=autodownload, split=split)
+        finally:
+            os.chdir(cwd)
+
+    check_det_dataset._sp_fixed = True
+    for mod in list(sys.modules.values()):
+        if mod is not None and getattr(mod, "check_det_dataset", None) is orig:
+            mod.check_det_dataset = check_det_dataset

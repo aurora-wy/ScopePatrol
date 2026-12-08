@@ -64,24 +64,24 @@ B0 single $\rightarrow$ D dual-head (independent assigners/losses, shared backbo
 Keyframe flags recovered by exact coordinate matching against LS exports; per-image loss weight $w = f_k + (1-f_k)\lambda$; data-level variant C2a. \textbf{TODO.}
 
 \section{Experiments}\label{sec:exp}
-Protocol: yolo11s, default hyperparameters, identical budgets; model selection on val only. On that split, B0 reaches 0.377 mAP50 and 0.120 mAP50--95. AP$_{small}$ (area $<32^{2}$) is 0.051. AP@0.5 falls to 0.112 on the scope distal end and 0.006 on the short brush. \textbf{TODO: 3 页:主表(下)、消融、时序一致性、跨视角分析、定性图。}
+Protocol: yolo11s, default hyperparameters, identical budgets; model selection on val only. On that split, B0 reaches 0.377 mAP50 and 0.120 mAP50--95. AP$_{small}$ (area $<32^{2}$) is 0.051. AP@0.5 falls to 0.112 on the scope distal end and 0.006 on the short brush. B1 runs the same recipe as two models and merges their boxes on this split (small-class ids shifted by 3): 0.338 mAP50, 0.119 mAP50--95, and AP$_{small}$ 0.031. Distal-end AP@0.5 is 0.138 and short-brush AP@0.5 is 0.000. B0 has 9.43M parameters; B1 has 18.86M across the two models. \textbf{TODO: 3 页:主表(下)、消融、时序一致性、跨视角分析、定性图。}
 
 \begin{table*}[t]
 \centering\small
-\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090.}
-\begin{tabular}{lcccccc|cccc}
+\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090. Params is the parameter count in millions. The B1 entry adds both models.}
+\begin{tabular}{lcccccc|ccccc}
 \toprule
-Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FPS \\
+Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FPS & Params \\
 \midrule
-B0 single 6-cls & 0.377 & 0.120 & 0.051 & 0.802 & 0.577 & 0.415 & 0.352 & 0.112 & 0.006 & 1076 \\
-B1 dual-model & . & . & . & . & . & . & . & . & . & . \\
-D dual-head & . & . & . & . & . & . & . & . & . & . \\
-E1 +P2 & . & . & . & . & . & . & . & . & . & . \\
-E2 960 & . & . & . & . & . & . & . & . & . & . \\
-E12 P2+960 & . & . & . & . & . & . & . & . & . & . \\
-E3 tiled & . & . & . & . & . & . & . & . & . & . \\
-C2a filt & . & . & . & . & . & . & . & . & . & . \\
-C2b weighted & . & . & . & . & . & . & . & . & . & . \\
+B0 single 6-cls & 0.377 & 0.120 & 0.051 & 0.802 & 0.577 & 0.415 & 0.352 & 0.112 & 0.006 & 1076 & 9.43 \\
+B1 dual-model & 0.338 & 0.119 & 0.031 & 0.817 & 0.537 & 0.356 & 0.180 & 0.138 & 0.000 & 540 & 18.86 \\
+D dual-head & . & . & . & . & . & . & . & . & . & . & . \\
+E1 +P2 & . & . & . & . & . & . & . & . & . & . & . \\
+E2 960 & . & . & . & . & . & . & . & . & . & . & . \\
+E12 P2+960 & . & . & . & . & . & . & . & . & . & . & . \\
+E3 tiled & . & . & . & . & . & . & . & . & . & . & . \\
+C2a filt & . & . & . & . & . & . & . & . & . & . & . \\
+C2b weighted & . & . & . & . & . & . & . & . & . & . & . \\
 \bottomrule
 \end{tabular}
 \end{table*}

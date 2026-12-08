@@ -9,14 +9,15 @@
     python 01_train.py unified_6cls --imgsz 960 --exp E2
     python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D
     python 01_train.py unified_6cls --noise-aware --exp C2b        # 创新点②路径 B
-    python 01_train.py group1_large group2_small --exp B1          # 双模型分组
+    python 01_train.py group1_large --exp B1_large                 # 双模型:大类、小类分开存
+    python 01_train.py group2_small --exp B1_small
 设备自动选 CUDA / MPS / CPU;超参默认读 config.yaml,CLI 覆盖。
 """
 import argparse
 import sys
 from pathlib import Path
 
-from utils.common import DATASETS, RUNS, load_config
+from utils.common import DATASETS, RUNS, install_dataset_path_fix, load_config
 
 
 def pick_device() -> str:
@@ -44,6 +45,7 @@ def parse_args():
 
 
 def main():
+    install_dataset_path_fix()
     args = parse_args()
     cfg = load_config()
     tcfg = dict(cfg.get("train", {}))

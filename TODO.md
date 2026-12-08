@@ -15,8 +15,8 @@
 
 - [x] **B0 主 baseline**:完成(12-08)mAP50 0.377;hand 0.802 但 scope_distal_end 0.112 / short_brush 0.006 / AP_small 0.051 —— 小类崩塌,难度假设被证实
 - [x] 工具链就绪:04 FPN 证据图 / 05 切片评测 / 06 可视化套件 / 07 demo 回拼 / 08 结果汇总;论文骨架 paper/main.tex(硬数字已填,官方模板待替换)
-- [ ] **B1**:双模型分组(曦源现状:group1 + group2 各一套 yolo11s @640)— 命令:01_train.py group1_large group2_small --exp B1
-- [ ] 汇总两组 baseline 的逐类 AP / AP_small / mAP@0.5 / mAP@0.5:0.95 / FPS / 参数量
+- [x] **B1**:双模型分组(曦源现状:group1 + group2 各一套 yolo11s @640)— 命令:01_train.py group1_large group2_small --exp B1
+- [x] 汇总两组 baseline 的逐类 AP / AP_small / mAP@0.5 / mAP@0.5:0.95 / FPS / 参数量(论文主表;B0 9,430,114 参数,B1 两模型合计 18,857,906)
 
 ## 2. 对比实验(核心:同图 ~40× 尺度悬殊怎么解;实验编号见 docs/experiment-registry.md)
 
