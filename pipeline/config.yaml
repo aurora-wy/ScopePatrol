@@ -2,9 +2,11 @@
 # ---------------------------------------------------------------------------
 
 # 数据集分组(与 cleansight-yolo/<组>/data.yaml 一致;各组 class id 从 0 开始)。
+# unified_6cls 由 00_build_unified.py 生成;id 只能追加。
 groups:
   group1_large: [hand, scope_control_body, scope_mid_section]
   group2_small: [syringe, scope_distal_end, short_brush]
+  unified_6cls: [hand, scope_control_body, scope_mid_section, syringe, scope_distal_end, short_brush]
 
 # 训练超参
 train:
@@ -13,6 +15,10 @@ train:
   imgsz: 640
   batch: 16
   patience: 20         # 连续多少 epoch 无提升则早停
+
+# 噪声感知训练(创新点② 路径 B)参数
+noise_aware:
+  lambda: 0.5          # 插值帧图像的损失权重 λ(0=完全忽略,1=不加权)
 
 # 验收标准(04_validate 判 PASS/FAIL 用,数据/模型迭代后收紧)。
 acceptance:

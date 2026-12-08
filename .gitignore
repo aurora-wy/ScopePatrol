@@ -2,6 +2,12 @@
 cleansight-yolo/group*/
 # Generated unified dataset (rebuild via pipeline/00_build_unified.py)
 cleansight-yolo/unified_6cls/
+# Pre-generated C2a filtered datasets (rebuild via pipeline/utils/kf_filter.py)
+cleansight-yolo/unified_6cls_kf*/
+# Generated keyframe flags (rebuild via pipeline/03_build_keyflags.py)
+cleansight-yolo/keyflags/
+# LS exports (source data, not for git; teammates get from LS)
+data/
 cleansight-yolo/**/*.jpg
 cleansight-yolo/**/*.png
 cleansight-yolo/**/*.mp4
@@ -12,8 +18,13 @@ __pycache__/
 *.pyc
 .venv/
 
-# Training artifacts
-runs/
+# Training artifacts(但保留 results.csv / args.yaml,进度可见 + 提交物(2))
+runs/*
+!runs/**/
+runs/**/*
+!runs/**/results.csv
+!runs/**/args.yaml
+!runs/**/*.md
 datasets/
 *.pt
 

@@ -6,34 +6,59 @@
 需 torch + ultralytics —— 用本项目 .venv/bin/python(见 requirements.txt)。
 
 用法(在 pipeline/ 下执行):
-    python 02_validate.py              # 全部有权重的组
-    python 02_validate.py group2_small # 只验某组
+    python 02_validate.py      # 全部有权重的实验
+    python 02_validate.py B0   # 只验某次 run;数据路径读 runs/B0/args.yaml
 """
 import sys
+from pathlib import Path
 
 from utils.common import DATASETS, RUNS, load_config
+
+
+def data_yaml_of(group):
+    """数据路径以该次 run 的 args.yaml 为准。没有记录时才用同名数据集目录。"""
+    args_path = RUNS / group / "args.yaml"
+    if args_path.exists():
+        import yaml
+        recorded = (yaml.safe_load(args_path.read_text(encoding="utf-8")) or {}).get("data")
+        if recorded:
+            return Path(recorded)
+    return DATASETS / group / "data.yaml"
+
+
+def scale_and_speed(metrics):
+    """AP_small 取 COCO area<32²；FPS 只计推理耗时。COCO 统计若是百分数则换回 0–1。"""
+    infer_ms = float((getattr(metrics, "speed", None) or {}).get("inference") or 0.0)
+    fps = (1000.0 / infer_ms) if infer_ms > 0 else None
+    raw = (getattr(metrics, "area_ap", None) or {}).get("metrics/mAP_small(B)")
+    if raw is None:
+        return None, fps
+    raw = float(raw)
+    return (raw / 100.0 if raw > 1 else raw), fps
 
 
 def evaluate(group, thr):
     """跑 val,返回 (metrics_dict, per_class_list, passed, reasons)。"""
     from ultralytics import YOLO
 
-    data = DATASETS / group / "data.yaml"
     weight = RUNS / group / "weights" / "best.pt"
+    data = data_yaml_of(group)
     if not weight.exists():
         return None, None, None, [f"缺权重 {weight},先跑 01_train.py"]
     if not data.exists():
-        return None, None, None, [f"缺 data.yaml {data},请先从 ModelScope 下载 cleansight-yolo 数据集"]
+        return None, None, None, [f"缺 data.yaml {data}"]
 
     model = YOLO(str(weight))
-    m = model.val(data=str(data), split="val", verbose=False,
+    m = model.val(data=str(data), split="val", save_json=True, verbose=False,
                   project=str(RUNS), name=f"{group}_val", exist_ok=True)
     names = model.names
     box = m.box
+    ap_small, fps = scale_and_speed(m)
 
     overall = {
         "map50": float(box.map50), "map50_95": float(box.map),
         "precision": float(box.mp), "recall": float(box.mr),
+        "ap_small": ap_small, "fps": fps,
     }
     per_class = []
     for i, cidx in enumerate(list(box.ap_class_index)):
@@ -69,7 +94,11 @@ def write_report(group, overall, per_class, passed, reasons, thr):
              f"| mAP@0.5 | {overall['map50']:.3f} | ≥ {thr['overall_map50']} |",
              f"| mAP@0.5:0.95 | {overall['map50_95']:.3f} | ≥ {thr['overall_map50_95']} |",
              f"| 平均 precision | {overall['precision']:.3f} | — |",
-             f"| 平均 recall | {overall['recall']:.3f} | — |", "",
+             f"| 平均 recall | {overall['recall']:.3f} | — |",
+             f"| AP_small (area<32²) | {overall['ap_small']:.3f} | — |" if overall.get("ap_small") is not None
+             else "| AP_small (area<32²) | — | — |",
+             f"| 推理 FPS | {overall['fps']:.0f} | — |" if overall.get("fps") is not None
+             else "| 推理 FPS | — | — |", "",
              "## 逐类指标", "",
              "| 类别 | precision | recall | mAP@0.5 |", "|------|-----------|--------|---------|"]
     for pc in per_class:
@@ -106,8 +135,11 @@ def main():
             print(f"  [skip] {'; '.join(reasons)}")
             any_fail = True
             continue
+        small = f"{overall['ap_small']:.3f}" if overall.get("ap_small") is not None else "—"
+        fps = f"{overall['fps']:.0f}" if overall.get("fps") is not None else "—"
         print(f"  整体 mAP50={overall['map50']:.3f}  mAP50-95={overall['map50_95']:.3f}  "
-              f"P={overall['precision']:.3f}  R={overall['recall']:.3f}")
+              f"P={overall['precision']:.3f}  R={overall['recall']:.3f}  "
+              f"AP_small={small}  FPS={fps}")
         for pc in per_class:
             print(f"    {pc['name']:22s} P={pc['precision']:.3f} R={pc['recall']:.3f} "
                   f"mAP50={pc['map50']:.3f}")

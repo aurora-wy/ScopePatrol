@@ -1,0 +1,97 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+% ⚠️ 提交前换成官方 CVPR2027 模板:把 cvpr.sty/cvpr_kit 拷进本目录,
+% \documentclass 换为 \documentclass[10pt,twocolumn,letterpaper]{cvpr},并启用 camera-ready 选项。
+\usepackage[margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage[pagebackref=false,breaklinks=true,colorlinks=true,citecolor=blue]{hyperref}
+
+\title{Decoupled Detection under Extreme Scale Disparity:\\ Endoscope Reprocessing Instrument and Hand Monitoring}
+
+\author{Anonymous CV Project Group\\ Fudan University \\
+\texttt{24302010010@m.fudan.edu.cn}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+AI-assisted inspection of endoscope reprocessing requires detecting hands, scope body parts, and small cleaning instruments in basin-side video. The scene poses three problems ignored by standard detection pipelines: (i) an extreme \emph{intra-image scale gap} (median box areas from 0.34\% to 3.42\% of the frame, a 10$\times$ disparity); (ii) \emph{structured label noise} -- 68.8\% of supervision boxes originate from linear interpolation between sparsely annotated keyframes; and (iii) \emph{temporal inconsistency} of per-frame detections in video. We systematically study the degree of detection decoupling -- from a single shared model, through a decoupled dual-head architecture, to fully separate large/small-object models and a dependency-aware cascade -- and propose noise-aware training that downweights interpolated labels using keyframe flags recovered from annotation provenance. On our 35k-frame endoscope washing benchmark, [X]\% improvements on AP$_{small}$ ... (fill after experiments).
+\end{abstract}
+
+\section{Introduction}
+Endoscope reprocessing (cleaning and disinfection) compliance monitoring ... \textbf{TODO: 1 段背景 + 1 段难点(引用下表数字)+ 1 段贡献列表}.
+
+\begin{itemize}
+  \item We quantify the intra-image scale disparity and show vanilla YOLO fails on sub-1\% objects (Sec.~\ref{sec:analysis}).
+  \item We study detection decoupling as a spectrum: single / dual-head / dual-model / cascade (Sec.~\ref{sec:method}).
+  \item We exploit annotation provenance (Label Studio keyframes) for noise-aware training (Sec.~\ref{sec:noise}).
+\end{itemize}
+
+\section{Related Work}
+\textbf{TODO:} small-object detection (P2 heads, SAHI tiling), detection with noisy labels, video temporal consistency (ByteTrack).
+
+\section{Dataset and Analysis}\label{sec:analysis}
+35,090 + 24,354 frames, video-level splits (leak-free), 6 classes. Key statistics (computed from full labels):
+
+\begin{table}[h]
+\centering\small
+\caption{Per-class statistics and keyframe ratios.}
+\begin{tabular}{lrrr}
+\toprule
+Class & boxes & median area & keyframe \\
+\midrule
+hand & 63{,}032 & 2.74\% & 9.8\% \\
+scope\_control\_body & 28{,}122 & 3.42\% & 40.9\% \\
+scope\_mid\_section & 26{,}022 & 3.18\% & 51.4\% \\
+syringe & 9{,}314 & 1.22\% & 52.8\% \\
+scope\_distal\_end & 16{,}389 & \textbf{0.34\%} & 54.6\% \\
+short\_brush & 3{,}809 & 0.39\% & 20.1\% \\
+\midrule
+total & 146{,}688 & -- & \textbf{31.2\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{TODO:} Fig.~1: per-FPN-level positive assignment statistics (script 04\_fpn\_stats.py); Fig.~2: scale--AP curve.
+
+\section{Method}\label{sec:method}
+\subsection{Decoupling spectrum}
+B0 single $\rightarrow$ D dual-head (independent assigners/losses, shared backbone) $\rightarrow$ B1 dual-model $\rightarrow$ cascade (E-series). \textbf{TODO: 2.5 页主体,含结构图。}
+\subsection{Noise-aware training}\label{sec:noise}
+Keyframe flags recovered by exact coordinate matching against LS exports; per-image loss weight $w = f_k + (1-f_k)\lambda$; data-level variant C2a. \textbf{TODO.}
+
+\section{Experiments}\label{sec:exp}
+Protocol: yolo11s, default hyperparameters, identical budgets; model selection on val only. On that split, B0 reaches 0.377 mAP50 and 0.120 mAP50--95. AP$_{small}$ (area $<32^{2}$) is 0.051. AP@0.5 falls to 0.112 on the scope distal end and 0.006 on the short brush. \textbf{TODO: 3 页:主表(下)、消融、时序一致性、跨视角分析、定性图。}
+
+\begin{table*}[t]
+\centering\small
+\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090.}
+\begin{tabular}{lcccccc|cccc}
+\toprule
+Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FPS \\
+\midrule
+B0 single 6-cls & 0.377 & 0.120 & 0.051 & 0.802 & 0.577 & 0.415 & 0.352 & 0.112 & 0.006 & 1076 \\
+B1 dual-model & . & . & . & . & . & . & . & . & . & . \\
+D dual-head & . & . & . & . & . & . & . & . & . & . \\
+E1 +P2 & . & . & . & . & . & . & . & . & . & . \\
+E2 960 & . & . & . & . & . & . & . & . & . & . \\
+E12 P2+960 & . & . & . & . & . & . & . & . & . & . \\
+E3 tiled & . & . & . & . & . & . & . & . & . & . \\
+C2a filt & . & . & . & . & . & . & . & . & . & . \\
+C2b weighted & . & . & . & . & . & . & . & . & . & . \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Conclusion}
+\textbf{TODO.}
+
+{\small\bibliographystyle{ieee_fullname}
+\begin{thebibliography}{10}
+\textbf{TODO: YOLO11, SAHI, TAL assigner, noisy-label learning, ByteTrack, LS.}
+\end{thebibliography}}
+
+\end{document}

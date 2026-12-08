@@ -9,8 +9,18 @@
 ```
 pipeline/
   00_build_unified.py  # 两组合并为统一 6 类数据集(硬链接,零拷贝)→ ../cleansight-yolo/unified_6cls/
-  01_train.py          # 各组训练 → runs/<组>/weights/best.pt
+  01_train.py          # 训练(支持 --model/--exp/--imgsz/--noise-aware,实验编号见 docs/experiment-registry.md)
   02_validate.py       # 验证集指标 + 验收 PASS/FAIL → runs/<组>/acceptance_report.md
+  03_build_keyflags.py # 逐框标记关键帧/插值帧(噪声感知训练用)→ ../cleansight-yolo/keyflags/
+  models/              # E1(P2 头)/ D(解耦双头)模型结构 yaml
+  04_fpn_stats.py      # FPN 层级统计(论文 Fig.1 证据图;GT 侧无需 GPU)
+  05_tiled_eval.py     # E3 切片推理评测(SAHI 式,整图 vs 切片 AP 对比)
+  06_visualize.py      # 可视化套件:画廊 / 混淆矩阵 / 尺度-召回
+  07_stitch_demo.py    # demo 回拼视频(答辩演示;fps=源/stride≈7.5)
+  08_collect_results.py# 汇总 runs/*/results.csv → 论文主表 markdown
+  models/              # E1(P2 头)/ D(解耦双头)模型结构 yaml
+  utils/dualhead.py    # 解耦双检测头(实验 D,研究代码,先 smoke test)
+  utils/noise_aware.py # 噪声感知训练(创新点②,路径 A 数据级 + 路径 B loss 级)
   config.yaml       # 唯一配置入口:分组 / 超参 / 验收阈值
   requirements.txt
   utils/            # common.py(路径与配置)、stats.py(标签分布统计)

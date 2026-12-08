@@ -93,6 +93,7 @@ def main():
                     if lines:
                         old = out_lbl.read_text(encoding="utf-8").splitlines() if out_lbl.exists() else []
                         out_lbl.write_text("\n".join(old + lines) + "\n", encoding="utf-8")
+                    stats[split]["boxes"] += len(lines)
                     continue
 
                 # 目标名被另一组占用(同 stem 不同内容,极少)→ g2_ 前缀
@@ -105,8 +106,8 @@ def main():
                         continue
 
                 link_or_copy(img, out_img)
-                if lines:
-                    out_lbl.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                # 没有保留框也写空文件,否则只含被丢弃类的帧会变成缺标签
+                out_lbl.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
                 stats[split]["frames"] += 1
                 stats[split]["boxes"] += len(lines)
 

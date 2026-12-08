@@ -6,25 +6,35 @@
 
 - [x] ~~问助教预训练权重~~ → ✅ 已同意允许 COCO 预训练初始化,按原计划执行
 
-- [ ] 租用 GPU(Colab T4 / AutoDL,本机无 NVIDIA 卡),跑通 ultralytics 环境
-- [ ] 确认 `cleansight-yolo` 数据集完整性(group1 35,090 帧 / group2 24,354 帧)
-- [ ] 编写合并脚本:两组合并为统一 6 类数据集(类别重映射 + 统一 data.yaml),供单模型实验用
-- [ ] `utils/stats.py` 跑一遍全量标签统计,把数字固化进报告(现有统计是采样的)
+- [x] 本机 RTX 4090 已跑通 ultralytics(`.venv`,COCO 权重 `pipeline/yolo11s.pt`)
+- [x] 确认 `cleansight-yolo` 数据集完整性(group1 35,090 帧 / group2 24,354 帧)
+- [x] 编写合并脚本:两组合并为统一 6 类数据集(类别重映射 + 统一 data.yaml),供单模型实验用
+- [x] `utils/stats.py` 跑一遍全量标签统计,把数字固化进报告(现有统计是采样的)
 
 ## 1. Baseline(必做,报告的对照基线)
 
 - [ ] **B0 主 baseline**:单模型 6 类,yolo11s @640,**ultralytics 全默认超参/默认增强**,不加任何自设计模块;训练预算(epochs/patience)与后续实验严格一致,保证公平
-- [ ] **B1**:双模型分组(曦源现状:group1 + group2 各一套 yolo11s @640)
+- [x] 工具链就绪:04 FPN 证据图 / 05 切片评测 / 06 可视化套件 / 07 demo 回拼 / 08 结果汇总;论文骨架 paper/main.tex(硬数字已填,官方模板待替换)
+- [ ] **B1**:双模型分组(曦源现状:group1 + group2 各一套 yolo11s @640)— 命令:01_train.py group1_large group2_small --exp B1
 - [ ] 汇总两组 baseline 的逐类 AP / AP_small / mAP@0.5 / mAP@0.5:0.95 / FPS / 参数量
 
-## 2. 对比实验(核心:同图 ~40× 尺度悬殊怎么解)
+## 2. 对比实验(核心:同图 ~40× 尺度悬殊怎么解;实验编号见 docs/experiment-registry.md)
 
-- [ ] **E1**:单模型 + **P2 检测头**(4× 下采样)— 自定义 yolo11-p2 结构
+- [ ] **E1**:单模型 + **P2 检测头**(4× 下采样)— yaml 已写好(models/yolo11s-p2.yaml)
 - [ ] **E2**:单模型 + **高分辨率训练**(960 / 1280)
 - [ ] **E3**:单模型 + **切片推理**(SAHI 式 tile + 合并;训练 @640,推理切块)
 - [ ] E1+E2 组合(P2 + 960)是否最优
 - [ ] 统一评测协议:val 选型、test 报告;**AP_small(area<32²)单独汇报**,证明提升来自小目标
 - [ ] 结论:双模型分组(B1)是工程妥协还是真有优势 → 写进报告讨论
+
+## 2.5 创新点:插值噪声感知训练(优先级见 docs/innovation-plan.md ②)
+
+- [x] 数据考证:LS 原始导出的稀疏 sequence = 关键帧,可恢复(2026-12-02)
+- [ ] 从 LS 导出 yolo-train / yolo-test 最新 JSON(进行中)
+- [x] 关键帧/插值帧标记生成脚本(03_build_keyflags.py,坐标精确匹配法,无需 fps 换算)
+  - 全量统计(含 test 基准轨道,按 LS task id 命名匹配):**31.2% 关键帧框 / 68.8% 插值框**;hand 9.8%、short_brush 20.1% 关键率
+- [ ] ⚠️ fps 漂移红线(cleansight 踩过的坑):LS 帧号(标注端 fps,常 24)≠ 数据集帧号(真实解码帧);**任何要用 LS 帧号的脚本必须经 lsexport.py 的 fps_scale 换算**。当前脚本(00/03)均用文件名/坐标匹配,不接触帧号换算,安全;未来 demo 回拼视频输出 fps 按 源fps/stride≈7.5 计算
+- [ ] 插值框降权 loss / teacher-student 自精化实验(C2a 数据级零风险;C2b loss 级为研究代码,先 smoke test;代码已写好:utils/noise_aware.py)
 
 ## 3. 创新点一:类不平衡处理
 
@@ -53,6 +63,7 @@
   - [ ] 混淆矩阵(大目标组内、小目标组内相邻类混淆)
   - [ ] 尺度-精度曲线:box 面积分桶 vs AP,直观展示"40× 尺度鸿沟"
   - [ ] demo 视频:连续洗消片段逐帧检测 + ByteTrack 轨迹叠加(现场演示用)
+  - [ ] **检测结果回拼视频**:文件名自带视频 ID + 帧号(`cli_` 后数字),按视频分组、帧号排序还原时间序列,ffmpeg/OpenCV 编码成带框演示视频;优先用 train/val 段(test 画面只进最终报告);注意 stride=4 下成片约 7.5fps 快进效果
   - [ ] 训练过程曲线汇总(loss/mAP,ultralytics results.png 拼版)
 - [ ] 撰写最终报告:难点 → 设计 → 实验 → 结论
 - [ ] 整理 repo(README 更新进度;runs 按"论文表格编号"命名,不删训练日志)

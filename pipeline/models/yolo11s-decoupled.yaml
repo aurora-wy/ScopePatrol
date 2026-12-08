@@ -1,0 +1,48 @@
+# YOLO11s 解耦双检测头(实验 D):单 backbone/neck,两个 Detect 头分别负责
+#   大目标头: P3,P4,P5 → hand / scope_control_body / scope_mid_section (类 0-2)
+#   小目标头: P2,P3,P4 → syringe / scope_distal_end / short_brush (类 3-5,内部重映射为 0-2)
+# 各自独立 assigner / loss(见 utils/dualhead.py 的 DecoupledLoss),
+# 推理时两头解码后拼成统一 6 类输出(小目标类分数 +3 偏移)。
+# 用法:python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D
+⚠️ 研究代码:依赖 utils/dualhead.py 注册 DualDetect;上 GPU 先跑 smoke test(见 experiment-registry.md)。
+
+nc: 6
+scales:
+  n: [0.50, 0.25, 1024]
+  s: [0.50, 0.50, 1024]
+  m: [0.67, 0.75, 768]
+  l: [1.00, 1.00, 512]
+  x: [1.00, 1.25, 512]
+
+backbone:
+  - [-1, 1, Conv, [64, 3, 2]]   # 0-P1/2
+  - [-1, 1, Conv, [128, 3, 2]]  # 1-P2/4
+  - [-1, 2, C3k2, [256, False, 0.25]]
+  - [-1, 1, Conv, [256, 3, 2]]  # 3-P3/8
+  - [-1, 2, C3k2, [512, False, 0.25]]
+  - [-1, 1, Conv, [512, 3, 2]]  # 5-P4/16
+  - [-1, 2, C3k2, [512, True]]
+  - [-1, 1, Conv, [1024, 3, 2]] # 7-P5/32
+  - [-1, 2, C3k2, [1024, True]]
+  - [-1, 2, C2PSA, [1024]]      # 9
+
+head:   # 与 P2 版相同的 P2-P5 颈部,末层换成 DualDetect
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+  - [[-1, 6], 1, Concat, [1]]
+  - [-1, 2, C3k2, [512, False]]                          # 12
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+  - [[-1, 4], 1, Concat, [1]]
+  - [-1, 2, C3k2, [256, False]]                          # 15 P3
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+  - [[-1, 2], 1, Concat, [1]]
+  - [-1, 2, C3k2, [128, False]]                          # 18 P2
+  - [-1, 1, Conv, [128, 3, 2]]
+  - [[-1, 15], 1, Concat, [1]]
+  - [-1, 2, C3k2, [256, False]]                          # 21 P3
+  - [-1, 1, Conv, [256, 3, 2]]
+  - [[-1, 12], 1, Concat, [1]]
+  - [-1, 2, C3k2, [512, False]]                          # 24 P4
+  - [-1, 1, Conv, [512, 3, 2]]
+  - [[-1, 9], 1, Concat, [1]]
+  - [-1, 2, C3k2, [1024, True]]                          # 27 P5
+  - [[18, 21, 24, 27], 1, DualDetect, [nc]]              # 28 大头:[21,24,27] 小头:[18,21,24]

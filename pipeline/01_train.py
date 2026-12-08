@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """
-按组训练 YOLO 目标检测(ultralytics)。各组一套权重,落在 runs/<组>/weights/best.pt。
-设备自动选 CUDA / MPS(Apple) / CPU。超参在 config.yaml 的 train: 段。
+按组/按实验训练 YOLO(ultralytics)。权重落在 runs/<实验名>/weights/best.pt。
+实验编号约定见 docs/experiment-registry.md(B0/B1/E1/E2/D/C2...)。
 
 用法(在 pipeline/ 下执行):
-    python 01_train.py                 # 全部组
-    python 01_train.py group2_small    # 只训某组
+    python 01_train.py unified_6cls --exp B0                       # 基线:默认 yolo11s@640
+    python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1
+    python 01_train.py unified_6cls --imgsz 960 --exp E2
+    python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D
+    python 01_train.py unified_6cls --noise-aware --exp C2b        # 创新点②路径 B
+    python 01_train.py group1_large group2_small --exp B1          # 双模型分组
+设备自动选 CUDA / MPS / CPU;超参默认读 config.yaml,CLI 覆盖。
 """
+import argparse
 import sys
+from pathlib import Path
 
 from utils.common import DATASETS, RUNS, load_config
 
@@ -21,44 +28,92 @@ def pick_device() -> str:
     return "cpu"
 
 
+def parse_args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("groups", nargs="*", help="数据集组名(默认:cleansight-yolo 下所有含 data.yaml 的组)")
+    ap.add_argument("--exp", help="实验编号(如 B0/E1/D),runs 子目录名;默认用组名")
+    ap.add_argument("--model", default=None, help="模型:pt 权重名或 yaml 结构(如 models/yolo11s-p2.yaml)")
+    ap.add_argument("--weights", default="yolo11s.pt", help="预训练权重(用于 yaml 结构的部分迁移)")
+    ap.add_argument("--imgsz", type=int, default=None)
+    ap.add_argument("--epochs", type=int, default=None)
+    ap.add_argument("--batch", type=int, default=None)
+    ap.add_argument("--noise-aware", action="store_true", help="创新点② 路径 B:插值框降权 loss")
+    ap.add_argument("--lam", type=float, default=None, help="路径 B 的插值帧权重 λ(默认读 config)")
+    ap.add_argument("--device", default=None)
+    return ap.parse_args()
+
+
 def main():
-    from ultralytics import YOLO
+    args = parse_args()
+    cfg = load_config()
+    tcfg = dict(cfg.get("train", {}))
+    if args.imgsz:
+        tcfg["imgsz"] = args.imgsz
+    if args.epochs:
+        tcfg["epochs"] = args.epochs
+    if args.batch:
+        tcfg["batch"] = args.batch
+    device = args.device or pick_device()
 
-    tcfg = load_config().get("train", {})
-    device = pick_device()
-
-    requested = [a for a in sys.argv[1:] if not a.startswith("-")]
-    groups = requested or [p.name for p in sorted(DATASETS.iterdir()) if p.is_dir()]
+    groups = args.groups or [p.name for p in sorted(DATASETS.iterdir())
+                             if (p / "data.yaml").exists()]
     if not groups:
-        raise SystemExit(f"{DATASETS} 下没有数据集组,请先从 ModelScope 下载 cleansight-yolo")
+        raise SystemExit(f"{DATASETS} 下没有数据集组")
 
-    results = []
     for g in groups:
         data = DATASETS / g / "data.yaml"
         if not data.exists():
             print(f"  [skip] {g}: 缺 data.yaml")
             continue
-        print(f"\n=== 训练 {g}  (device={device}, model={tcfg.get('model')}) ===")
-        model = YOLO(tcfg.get("model", "yolo11n.pt"))
-        model.train(
-            data=str(data),
-            epochs=tcfg.get("epochs", 100),
-            imgsz=tcfg.get("imgsz", 640),
-            batch=tcfg.get("batch", 16),
-            patience=tcfg.get("patience", 20),
-            device=device,
-            project=str(RUNS),
-            name=g,
-            exist_ok=True,
-        )
-        best = RUNS / g / "weights" / "best.pt"
-        print(f"  权重: {best}")
-        results.append((g, best))
+        exp = args.exp or g
+        model_arg = args.model or tcfg.get("model", "yolo11s.pt")
+        print(f"\n=== 训练 {g}  exp={exp}  model={model_arg}  imgsz={tcfg.get('imgsz')}  device={device} ===")
 
-    print("\n=== 完成 ===")
-    for g, best in results:
-        print(f"{g}: {best}")
-    print("下一步:02_validate.py 出验收报告")
+        is_yaml = str(model_arg).endswith(".yaml")
+        decoupled = is_yaml and "decoupled" in str(model_arg)
+
+        if decoupled or args.noise_aware:
+            # 自定义 trainer 路径(研究代码,先 smoke test)
+            from utils.dualhead import DecoupledTrainer
+            from utils.noise_aware import NoiseAwareTrainer
+            trainer_cls = DecoupledTrainer if decoupled else NoiseAwareTrainer
+            trainer = trainer_cls(overrides={
+                "model": str(model_arg) if decoupled else (tcfg.get("model", "yolo11s.pt")),
+                "data": str(data),
+                "epochs": tcfg.get("epochs", 100),
+                "imgsz": tcfg.get("imgsz", 640),
+                "batch": tcfg.get("batch", 16),
+                "patience": tcfg.get("patience", 20),
+                "device": device,
+                "project": str(RUNS),
+                "name": exp,
+                "exist_ok": True,
+            })
+            if decoupled:
+                trainer._weights = args.weights if Path(args.weights).exists() else None
+            if args.noise_aware:
+                na_cfg = cfg.get("noise_aware", {})
+                trainer.lam = args.lam if args.lam is not None else na_cfg.get("lambda", 0.5)
+            trainer.train()
+        else:
+            from ultralytics import YOLO
+            model = YOLO(str(model_arg))
+            if is_yaml and Path(args.weights).exists():
+                model.load(args.weights)             # 部分迁移预训练权重
+            model.train(
+                data=str(data),
+                epochs=tcfg.get("epochs", 100),
+                imgsz=tcfg.get("imgsz", 640),
+                batch=tcfg.get("batch", 16),
+                patience=tcfg.get("patience", 20),
+                device=device,
+                project=str(RUNS),
+                name=exp,
+                exist_ok=True,
+            )
+
+        print(f"  权重: {RUNS / exp / 'weights' / 'best.pt'}")
+        print("  下一步:02_validate.py 出验收报告;训练目录 results.csv 即提交物(2)训练日志")
 
 
 if __name__ == "__main__":
