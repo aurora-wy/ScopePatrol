@@ -14,7 +14,7 @@
 
 | 编号 | 内容 | 命令(pipeline/ 下) | 状态 |
 |------|------|--------------------|------|
-| B0 | 单模型 6 类基线,默认超参 | `python 01_train.py unified_6cls --exp B0` | 待跑 |
+| B0 | 单模型 6 类基线,默认超参 | `python 01_train.py unified_6cls --exp B0` | ✅ 完成(12-08,PotassiumFl) |
 | B1 | 双模型分组(曦源现状) | `python 01_train.py group1_large group2_small --exp B1` | 待跑 |
 | E1 | B0 + P2 检测头 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1` | 待跑 |
 | E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | 待跑 |
@@ -67,3 +67,4 @@ python 01_train.py unified_6cls_kf50 --exp C2a
 
 | 日期 | 编号 | GPU | val mAP50 | 关键逐类 AP | 备注 |
 |------|------|-----|-----------|------------|------|
+| 12-08 | B0 | 远程卡(53 min,epoch 29 早停) | **0.377** | hand 0.802 / ctrl 0.577 / mid 0.415 / syr 0.352 / **distal 0.112** / **brush 0.006**;AP_small 0.051 | 全默认超参,协议合规;验收 FAIL 符合预期——小类崩塌即论文动机 |

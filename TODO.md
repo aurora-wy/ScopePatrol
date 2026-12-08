@@ -13,7 +13,7 @@
 
 ## 1. Baseline(必做,报告的对照基线)
 
-- [ ] **B0 主 baseline**:单模型 6 类,yolo11s @640,**ultralytics 全默认超参/默认增强**,不加任何自设计模块;训练预算(epochs/patience)与后续实验严格一致,保证公平
+- [x] **B0 主 baseline**:完成(12-08)mAP50 0.377;hand 0.802 但 scope_distal_end 0.112 / short_brush 0.006 / AP_small 0.051 —— 小类崩塌,难度假设被证实
 - [x] 工具链就绪:04 FPN 证据图 / 05 切片评测 / 06 可视化套件 / 07 demo 回拼 / 08 结果汇总;论文骨架 paper/main.tex(硬数字已填,官方模板待替换)
 - [ ] **B1**:双模型分组(曦源现状:group1 + group2 各一套 yolo11s @640)— 命令:01_train.py group1_large group2_small --exp B1
 - [ ] 汇总两组 baseline 的逐类 AP / AP_small / mAP@0.5 / mAP@0.5:0.95 / FPS / 参数量
