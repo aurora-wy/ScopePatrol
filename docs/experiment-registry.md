@@ -15,15 +15,22 @@
 | 编号 | 内容 | 命令(pipeline/ 下) | 状态 |
 |------|------|--------------------|------|
 | B0 | 单模型 6 类基线,默认超参 | `python 01_train.py unified_6cls --exp B0` | ✅ 完成(12-08,PotassiumFl) |
-| B1 | 双模型分组(曦源现状) | `python 01_train.py group1_large group2_small --exp B1` | 待跑 |
+| B1 | 双模型分组(曦源现状) | `python 01_train.py group1_large --exp B1_large` + `group2_small --exp B1_small` | ✅ 完成(12-08,PotassiumFl,PR#3) |
 | E1 | B0 + P2 检测头 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1` | 待跑 |
 | E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | 待跑 |
 | E12 | E1+E2 组合 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --imgsz 960 --exp E12` | 待跑 |
+| E4 | B0 + mosaic_off(曦源探针:对 distal_end 有利) | `python 01_train.py unified_6cls --exp E4` + 在 01_train.py 加 mosaic 透传(或直接改 config) | 待跑 |
+| E5/R1 | 两阶段 ROI 分类救援(改架构:大类=B0,小类=滑窗+ResNet18+聚类成框;曦源生产路线的可出框版) | `python 10_roi_rescue.py build` → `train runs/E5_rescue` → `eval runs/E5_rescue runs/B0/weights/best.pt` | ✅ 裁片就绪(train 正样本 distal 10,345 / syr 7,644 / brush 1,945 + bg 46,392);等 GPU train+eval |
 | E3 | B0 + SAHI 切片推理(推理侧,无训练) | `python 05_tiled_eval.py runs/B0/weights/best.pt unified_6cls --limit 500` | 待跑 |
 | D | 解耦双检测头 | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D` | 待跑(先 smoke) |
 | C2a | 噪声感知·数据级(关键帧占比过滤) | 数据集已预生成(见下 C2a 小节) | 待跑 |
+| C-cap1 | 模型容量 yolo11m | python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1 | 待跑 |
+| C-sch1 | 日程包:cos lr + label smoothing + close_mosaic | 透传后 --cos_lr --label_smoothing 0.1 --close_mosaic 10 | 待透传 |
+| C-res1 | 渐进分辨率(640→960 热启动) | --imgsz 960 + resume-weights 透传 | 待透传 |
+| C-tta1 | TTA 推理 | 02_validate 加 augment=True | 待透传 |
+
 | C2b | 噪声感知·loss 级(插值降权) | `python 01_train.py unified_6cls --noise-aware --exp C2b` | 待跑(先 smoke) |
-| A3 | 小类 copy-paste 增强(创新点①类平衡) | 需写增强脚本,暂缓 | 待做 |
+| A3 | copy-paste 增强(粘贴源=keyflags=1 人工框,类均匀采样) | `python 01_train.py unified_6cls_cp --exp A3`(数据集已生成:8,000 增强帧,brush/syr/distal 各 ~5,300 实例) | 待 GPU |
 
 ## Smoke test(研究代码上卡第一步,1 epoch 几分钟)
 
@@ -68,3 +75,4 @@ python 01_train.py unified_6cls_kf50 --exp C2a
 | 日期 | 编号 | GPU | val mAP50 | 关键逐类 AP | 备注 |
 |------|------|-----|-----------|------------|------|
 | 12-08 | B0 | 远程卡(53 min,epoch 29 早停) | **0.377** | hand 0.802 / ctrl 0.577 / mid 0.415 / syr 0.352 / **distal 0.112** / **brush 0.006**;AP_small 0.051 | 全默认超参,协议合规;验收 FAIL 符合预期——小类崩塌即论文动机 |
+| 12-08 | B1 | 同卡 | **0.338**(合并后) | hand 0.817 / ctrl 0.537 / mid 0.356 / syr 0.180 / distal 0.138 / brush 0.000;AP_small 0.031 | **双模型分组完败 B0**:mAP50 -0.039、AP_small 近半、参数 18.86M vs 9.43M、FPS 540 vs 1076 —— "分组=工程妥协"假设被证伪,解耦谱系研究价值成立 |

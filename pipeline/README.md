@@ -18,6 +18,7 @@ pipeline/
   06_visualize.py      # 可视化套件:画廊 / 混淆矩阵 / 尺度-召回
   07_stitch_demo.py    # demo 回拼视频(答辩演示;fps=源/stride≈7.5)
   08_collect_results.py# 汇总 runs/*/results.csv → 论文主表 markdown
+  10_roi_rescue.py    # E5/R1 两阶段架构实验:滑窗+ResNet18 救援小类(build/train/eval 三段) 
   models/              # E1(P2 头)/ D(解耦双头)模型结构 yaml
   utils/dualhead.py    # 解耦双检测头(实验 D,研究代码,先 smoke test)
   utils/noise_aware.py # 噪声感知训练(创新点②,路径 A 数据级 + 路径 B loss 级)

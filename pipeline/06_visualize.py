@@ -29,7 +29,7 @@ def _iou(a, b):
 
 
 def load_gt(img_path):
-    lbl = (img_path.parent.parent / "labels" / img_path.parent.name /
+    lbl = (img_path.parents[2] / "labels" / img_path.parent.name /
            (img_path.stem + ".txt"))
     out = []
     if lbl.exists():

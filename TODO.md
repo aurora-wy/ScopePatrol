@@ -2,7 +2,12 @@
 
 > 进度标记:`[ ]` 未开始 / `[~]` 进行中 / `[x]` 完成。长期路线见 [docs/proposal-difficulties-and-design.md](docs/proposal-difficulties-and-design.md)。
 
-## 0. 环境与数据准备
+## 0. 环境与数据准备(数据侧 12-08 全部完成,CPU smoke 验证通过)
+
+- [x] 训练参数透传(cos_lr/label_smoothing/close_mosaic/mosaic/scale/freeze)已加入 01_train.py
+- [x] A3 copy-paste 数据集(8,000 增强帧,三类均衡 ~5,300 实例,粘贴源=keyframe 人工框)
+- [x] C2a 三阈值数据集 / keyflags / E5 裁片(见注册表)
+- [x] GPU 分工:E 系列组员;C/A 系列命令就绪上组员的卡
 
 - [x] ~~问助教预训练权重~~ → ✅ 已同意允许 COCO 预训练初始化,按原计划执行
 
@@ -36,10 +41,13 @@
 - [ ] ⚠️ fps 漂移红线(cleansight 踩过的坑):LS 帧号(标注端 fps,常 24)≠ 数据集帧号(真实解码帧);**任何要用 LS 帧号的脚本必须经 lsexport.py 的 fps_scale 换算**。当前脚本(00/03)均用文件名/坐标匹配,不接触帧号换算,安全;未来 demo 回拼视频输出 fps 按 源fps/stride≈7.5 计算
 - [ ] 插值框降权 loss / teacher-student 自精化实验(C2a 数据级零风险;C2b loss 级为研究代码,先 smoke test;代码已写好:utils/noise_aware.py)
 
-## 3. 创新点一:类不平衡处理
+## 3. 创新点①的消融矩阵:针对性增强(每个对应一个已诊断的失效模式)
 
-- [ ] 小类(short_brush 2.1k 框 vs hand 28.8k,差 14×)copy-paste 增强
-- [ ] 类别加权采样,对比无增强 baseline 的逐类 AP 变化
+- [ ] **A3 copy-paste**:小类框粘贴增广(brush 3,809 框仅 2.6%)→ 针对 14× 类不平衡;曦源有同名预设
+- [ ] **E4 mosaic_off**:mosaic 把小目标再缩 0.5-1×;曦源探针 distal_end +0.027 → 针对小目标尺度
+- [ ] **A5 困难条件子集分析**(修订:ec_tags 仅 test 轨有,训练侧条件增强不可行):最终模型在 dark/glare_water/fast_blur 子集上分别算 AP,量化成像困难的代价 → 论文 discussion;与 keyframes 噪声感知同属"利用数据集元信息"脉络
+- [ ] **A6 scale 抖动**:--scale 0.9 多尺度 → 针对 40× 尺度悬殊
+- [ ] 汇总:一张消融表,每个增强一行(ΔAP 逐类),论文一页讲完——不写成调参
 
 ## 4. 创新点二:层级化后处理(部分-整体结构)
 

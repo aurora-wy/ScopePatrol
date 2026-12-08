@@ -39,6 +39,13 @@ def parse_args():
     ap.add_argument("--epochs", type=int, default=None)
     ap.add_argument("--batch", type=int, default=None)
     ap.add_argument("--noise-aware", action="store_true", help="创新点② 路径 B:插值框降权 loss")
+    # ---- 训练日程/增强透传(C 系列 / E4 / A6 用;None = ultralytics 默认)----
+    ap.add_argument("--cos-lr", action="store_true")
+    ap.add_argument("--label-smoothing", type=float, default=None)
+    ap.add_argument("--close-mosaic", type=int, default=None, help="最后 N 个 epoch 关 mosaic(小目标友好)")
+    ap.add_argument("--mosaic", type=float, default=None, help="0 = 关 mosaic(E4)")
+    ap.add_argument("--scale", type=float, default=None, help="尺度抖动上限(A6,默认 0.5,可试 0.9)")
+    ap.add_argument("--freeze", type=int, default=None, help="冻结 backbone 前 N 层(C-frz1)")
     ap.add_argument("--lam", type=float, default=None, help="路径 B 的插值帧权重 λ(默认读 config)")
     ap.add_argument("--device", default=None)
     return ap.parse_args()
@@ -55,6 +62,13 @@ def main():
         tcfg["epochs"] = args.epochs
     if args.batch:
         tcfg["batch"] = args.batch
+    # 透传项:显式给出的才覆盖默认
+    if args.cos_lr:
+        tcfg["cos_lr"] = True
+    for k in ("label_smoothing", "close_mosaic", "mosaic", "scale", "freeze"):
+        v = getattr(args, k)
+        if v is not None:
+            tcfg[k] = v
     device = args.device or pick_device()
 
     groups = args.groups or [p.name for p in sorted(DATASETS.iterdir())
@@ -90,6 +104,8 @@ def main():
                 "project": str(RUNS),
                 "name": exp,
                 "exist_ok": True,
+                **{k: tcfg[k] for k in ("cos_lr", "label_smoothing", "close_mosaic",
+                                         "mosaic", "scale", "freeze") if k in tcfg},
             })
             if decoupled:
                 trainer._weights = args.weights if Path(args.weights).exists() else None
@@ -112,6 +128,8 @@ def main():
                 project=str(RUNS),
                 name=exp,
                 exist_ok=True,
+                **{k: tcfg[k] for k in ("cos_lr", "label_smoothing", "close_mosaic",
+                                         "mosaic", "scale", "freeze") if k in tcfg},
             )
 
         print(f"  权重: {RUNS / exp / 'weights' / 'best.pt'}")

@@ -10,7 +10,7 @@ The core challenge is an extreme **scale gap within a single scene** — from ha
 
 | Path | Contents |
 |---|---|
-| `docs/` | Difficulty analysis & experiment design ([proposal-difficulties-and-design.md](docs/proposal-difficulties-and-design.md)) |
+| `docs/` | **[HANDOVER.md](docs/HANDOVER.md)(交接文档,从这里开始)** · experiment registry · innovation plan · course requirements |
 | `cleansight-yolo/` | Dataset metadata: class definitions, splits policy, tagging criteria. **Images/labels are not stored here** — download from [ModelScope: cleansight-yolo](https://www.modelscope.cn/datasets/lhh010/cleansight-yolo) |
 | `pipeline/` | Training & validation pipeline (train → validate), adapted from the Xiyuan `cleansight-yolo-pipeline` |
 

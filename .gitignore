@@ -4,6 +4,8 @@ cleansight-yolo/group*/
 cleansight-yolo/unified_6cls/
 # Pre-generated C2a filtered datasets (rebuild via pipeline/utils/kf_filter.py)
 cleansight-yolo/unified_6cls_kf*/
+# Copy-paste augmented dataset (rebuild via pipeline/11_paste_aug.py; pixel copies, ~3GB)
+cleansight-yolo/unified_6cls_cp/
 # Generated keyframe flags (rebuild via pipeline/03_build_keyflags.py)
 cleansight-yolo/keyflags/
 # LS exports (source data, not for git; teammates get from LS)
