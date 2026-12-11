@@ -10,8 +10,10 @@
     python 02_validate.py B0   # 只验某次 run;数据路径读 runs/B0/args.yaml
 """
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
+from utils.coco_metrics import coco_ap_small
 from utils.common import DATASETS, RUNS, install_dataset_path_fix, load_config
 
 
@@ -54,11 +56,27 @@ def evaluate(group, thr):
 
     model = YOLO(str(weight))
     n_params = int(sum(p.numel() for p in model.model.parameters()))
-    m = model.val(data=str(data), split="val", save_json=True, verbose=False,
+    validator = None
+
+    def capture_validator(**kwargs):
+        from ultralytics.models.yolo.detect import DetectionValidator
+
+        nonlocal validator
+        validator = DetectionValidator(**kwargs)
+        return validator
+
+    m = model.val(validator=capture_validator if find_spec("faster_coco_eval") else None,
+                  data=str(data), split="val", save_json=True, verbose=False,
                   project=str(RUNS), name=f"{group}_val", exist_ok=True)
     names = model.names
     box = m.box
     ap_small, fps = scale_and_speed(m)
+    if ap_small is None and validator is not None and not (validator.is_coco or validator.is_lvis):
+        from ultralytics.data.utils import img2label_paths
+
+        images = validator.dataloader.dataset.im_files
+        ap_small = coco_ap_small(zip(images, img2label_paths(images)),
+                                 [names[i] for i in sorted(names)], [(validator.jdict, 0)])
 
     overall = {
         "map50": float(box.map50), "map50_95": float(box.map),

@@ -53,3 +53,5 @@ bash pipeline/run_e_series.sh E12 0
 ```
 
 每条命令会训练后验证。`--smoke` 将预算设为 1 个 epoch，日志保存到 `pipeline/runs/<实验名>-smoke/`。正式实验的 batch 默认使用 `config.yaml`。如需调整，在三次正式训练中使用相同的 `SCOPEPATROL_BATCH`。
+
+使用 Ultralytics 8.3 时，安装 `faster-coco-eval` 即可在验收报告中补算 `AP_small`。
