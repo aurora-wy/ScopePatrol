@@ -7,8 +7,9 @@
 
 用法(在 pipeline/ 下执行):
     python 02_validate.py      # 全部有权重的实验
-    python 02_validate.py B0   # 只验某次 run;数据路径读 runs/B0/args.yaml
+    python 02_validate.py B0 --batch 1   # 用较小批量验证已有权重
 """
+import argparse
 import sys
 from importlib.util import find_spec
 from pathlib import Path
@@ -43,7 +44,7 @@ def _num(value, spec):
     return "—" if value is None else format(value, spec)
 
 
-def evaluate(group, thr):
+def evaluate(group, thr, batch=None):
     """跑 val,返回 (metrics_dict, per_class_list, passed, reasons)。"""
     from ultralytics import YOLO
 
@@ -65,9 +66,10 @@ def evaluate(group, thr):
         validator = DetectionValidator(**kwargs)
         return validator
 
+    batch_args = {} if batch is None else {"batch": batch}
     m = model.val(validator=capture_validator if find_spec("faster_coco_eval") else None,
                   data=str(data), split="val", save_json=True, verbose=False,
-                  project=str(RUNS), name=f"{group}_val", exist_ok=True)
+                  project=str(RUNS), name=f"{group}_val", exist_ok=True, **batch_args)
     names = model.names
     box = m.box
     ap_small, fps = scale_and_speed(m)
@@ -138,12 +140,18 @@ def write_report(group, overall, per_class, passed, reasons, thr):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="验证训练产出的 best.pt")
+    parser.add_argument("groups", nargs="*", help="实验目录名称")
+    parser.add_argument("--batch", type=int, help="只覆盖验证的批量大小")
+    args = parser.parse_args()
+    if args.batch is not None and args.batch < 1:
+        parser.error("--batch 必须是正整数")
+
     install_dataset_path_fix()
     cfg = load_config()
     thr = cfg["acceptance"]
-    requested = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if requested:
-        groups = requested
+    if args.groups:
+        groups = args.groups
     elif RUNS.exists():
         groups = [p.name for p in sorted(RUNS.iterdir()) if p.is_dir()]
     else:
@@ -151,13 +159,13 @@ def main():
     if not groups:
         raise SystemExit("没有可验证的组(先 01_train.py),或显式传组名。")
 
-    any_fail = False
+    any_error = any_fail = False
     for g in groups:
         print(f"\n=== 验证 {g} ===")
-        overall, per_class, passed, reasons = evaluate(g, thr)
+        overall, per_class, passed, reasons = evaluate(g, thr, batch=args.batch)
         if overall is None:
             print(f"  [skip] {'; '.join(reasons)}")
-            any_fail = True
+            any_error = True
             continue
         print(f"  整体 mAP50={overall['map50']:.3f}  mAP50-95={overall['map50_95']:.3f}  "
               f"P={overall['precision']:.3f}  R={overall['recall']:.3f}  "
@@ -174,6 +182,8 @@ def main():
             for r in reasons:
                 print(f"      - {r}")
 
+    if any_error:
+        sys.exit(1)
     if any_fail:
         print("\n有组未通过验收(退出码 2)。")
         sys.exit(2)
