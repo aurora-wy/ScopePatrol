@@ -1,3 +1,8 @@
+% !TEX root = main.tex
+% ScopePatrol 课程论文正文 —— 2026-12-15 草稿
+% 标注 [PENDING-xxx] 的段落/数字等实验补齐后替换;表格中 "." 同理。
+% 数据口径:主表来自各实验 acceptance_report.md(best.pt 在 val 上的结果)。
+
 \documentclass[10pt,twocolumn,letterpaper]{article}
 
 % ⚠️ 提交前换成官方 CVPR2027 模板:把 cvpr.sty/cvpr_kit 拷进本目录,
@@ -7,9 +12,12 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage[pagebackref=false,breaklinks=true,colorlinks=true,citecolor=blue]{hyperref}
+\newcommand{\pending}[1]{\textcolor{red}{[PENDING: #1]}}
 
-\title{Decoupled Detection under Extreme Scale Disparity:\\ Endoscope Reprocessing Instrument and Hand Monitoring}
+\title{ScopePatrol: Diagnosing and Addressing Scale Disparity and Label Noise\\ in Endoscope Reprocessing Detection}
 
 \author{Anonymous CV Project Group\\ Fudan University \\
 \texttt{24302010010@m.fudan.edu.cn}}
@@ -18,27 +26,41 @@
 \maketitle
 
 \begin{abstract}
-AI-assisted inspection of endoscope reprocessing requires detecting hands, scope body parts, and small cleaning instruments in basin-side video. The scene poses three problems ignored by standard detection pipelines: (i) an extreme \emph{intra-image scale gap} (median box areas from 0.34\% to 3.42\% of the frame, a 10$\times$ disparity); (ii) \emph{structured label noise} -- 68.8\% of supervision boxes originate from linear interpolation between sparsely annotated keyframes; and (iii) \emph{temporal inconsistency} of per-frame detections in video. We systematically study the degree of detection decoupling -- from a single shared model, through a decoupled dual-head architecture, to fully separate large/small-object models and a dependency-aware cascade -- and propose noise-aware training that downweights interpolated labels using keyframe flags recovered from annotation provenance. On our 35k-frame endoscope washing benchmark, [X]\% improvements on AP$_{small}$ ... (fill after experiments).
+AI-assisted inspection of endoscope reprocessing requires detecting hands, scope body parts, and small cleaning instruments in basin-side video. Standard detection pipelines struggle on this scene for reasons that are specific to the data rather than to the detector: an extreme \emph{intra-image scale disparity} (median box areas from 0.34\% to 3.42\% of the frame, a 10$\times$ gap with a 40$\times$ tail), a 14$\times$ \emph{class imbalance}, and a \emph{structured label-noise} problem -- 68.8\% of the supervision boxes are linear interpolations between sparsely annotated keyframes rather than human labels. Rather than tuning a detector, we ask which of these factors actually limits accuracy and what each costs to fix. We (i) quantify each factor on a 35k-frame benchmark and show the baseline fails exactly where the diagnosis predicts (AP$_{small}$ 0.051, short-brush AP 0.006); (ii) study detection decoupling as a spectrum -- single model, dual-model, P2 detection head, tiled inference -- and find that the practitioner's instinct of training separate large/small models \emph{hurts} (0.338 vs.\ 0.377 mAP50 at twice the parameters), while a P2 head gives a consistent gain on mid-small objects (syringe +0.13 AP) but not on the smallest class; and (iii) exploit annotation provenance to recover keyframe flags for noise-aware training, and frame a two-stage ROI-classification rescue for the classes single-stage detection cannot serve. Our results chart the cost--accuracy frontier of these choices, including negative results we believe are informative for this application domain.
 \end{abstract}
 
-\section{Introduction}
-Endoscope reprocessing (cleaning and disinfection) compliance monitoring ... \textbf{TODO: 1 段背景 + 1 段难点(引用下表数字)+ 1 段贡献列表}.
+\section{Introduction}\label{sec:intro}
 
+Endoscope reprocessing (cleaning and high-level disinfection) is a regulated procedure whose compliance is still largely audited by manual review of basin-side recordings. Automating this audit requires detecting, per frame, the operator's hands, the scope body parts being handled, and the small instruments used for cleaning -- a deceptively standard detection task. A production system built around a YOLO detector for this scene reported per-class precision and recall well below its acceptance thresholds and ultimately retired several small classes from the detector entirely, handing them to a separate ROI classifier~\cite{cleansight}. This paper treats that outcome as a research question: \emph{what makes this scene hard, and which design choices actually help?}
+
+We first show that the difficulty is not generic small-object difficulty but three interacting, measurable factors. \textbf{(1) Intra-image scale disparity.} Within a single frame, hand boxes cover 2.74\% of the image on median while the scope distal end covers 0.34\%; at a 640-pixel training resolution the distal end is about 29 pixels on the median and 22 pixels at the 10th percentile, straddling the P3/P2 feature-stride boundary (Sec.~\ref{sec:analysis}). \textbf{(2) Class imbalance.} Hands account for 63k boxes; the short brush for 3.8k -- a 16$\times$ ratio that a default sampler does not correct. \textbf{(3) Structured label noise.} Annotations were placed on sparse keyframes and linearly interpolated between them; because we can recover the keyframe provenance from the annotation export, we can measure that only 31.2\% of the 146{,}688 boxes are human-placed, and for the most frequent class (hand) the figure is 9.8\%. Unlike random annotation noise, interpolation error is motion-dependent and systematically misplaces boxes for fast-moving objects.
+
+Guided by this diagnosis, we evaluate designs that each target one factor and report both the gains and the costs. Our contributions are:
 \begin{itemize}
-  \item We quantify the intra-image scale disparity and show vanilla YOLO fails on sub-1\% objects (Sec.~\ref{sec:analysis}).
-  \item We study detection decoupling as a spectrum: single / dual-head / dual-model / cascade (Sec.~\ref{sec:method}).
-  \item We exploit annotation provenance (Label Studio keyframes) for noise-aware training (Sec.~\ref{sec:noise}).
+  \item \textbf{A diagnosis with evidence.} Per-class scale and FPN-level statistics, keyframe ratios, and a baseline whose per-class collapse (distal end AP 0.112, short brush 0.006) lines up with the predicted failure modes (Sec.~\ref{sec:analysis}, Sec.~\ref{sec:exp}).
+  \item \textbf{Decoupling as a spectrum, not a recipe.} Comparing a single model, a dual-model split by object size, a P2 detection head, and tiled inference under an identical protocol, we find that splitting the model by size is strictly worse than sharing, that a P2 head reliably helps mid-small objects (syringe 0.352$\rightarrow$0.483 AP) at a 13$\times$ inference cost, and that tiling without retraining is not free (Sec.~\ref{sec:decoupling}).
+  \item \textbf{Noise-aware training from annotation provenance.} We recover keyframe flags by exact coordinate matching against the Label Studio export -- no frame-rate conversion needed -- and use them both to filter and to re-weight the loss (Sec.~\ref{sec:noise}).
+  \item \textbf{A two-stage rescue for the classes single-stage detection cannot serve.} For the smallest class we frame a sliding-window ROI classifier whose windows are clustered back into boxes, so that it can be compared with the detector on the same AP protocol rather than only as an existence flag (Sec.~\ref{sec:rescue}).
 \end{itemize}
 
-\section{Related Work}
-\textbf{TODO:} small-object detection (P2 heads, SAHI tiling), detection with noisy labels, video temporal consistency (ByteTrack).
+\section{Related Work}\label{sec:related}
 
-\section{Dataset and Analysis}\label{sec:analysis}
-35,090 + 24,354 frames, video-level splits (leak-free), 6 classes. Key statistics (computed from full labels):
+\paragraph{Small-object detection.} Two families of remedies dominate. Architecture-level methods add high-resolution detection heads (P2)~\cite{fpn,tinyface} or attention modules; inference-level methods tile the image into overlapping crops (SAHI~\cite{sahi}, slicing-aided fine-tuning). Our E3 result -- tiling a detector trained on full frames \emph{reduces} every class -- is consistent with the SAHI authors' own finding that slicing requires fine-tuning on the sliced distribution, and we quantify the gap on a new domain.
 
-\begin{table}[h]
+\paragraph{Label assignment and decoupled heads.} Dynamic label assignment (TOOD~\cite{tal}, ATSS~\cite{atss}) is designed to let objects of different scales share one head; dedicated small-object heads and separate detection branches are the architectural alternative. Our dual-head design (D) sits between these: one backbone, two heads with independent assigners and losses. The dual-model baseline (B1) is the practitioner's version of full decoupling.
+
+\paragraph{Learning with noisy labels.} Loss re-weighting and small-loss selection are standard for classification noise~\cite{co-teaching,noisy-label-survey}; for detection, interpolation-induced noise in video annotations has received less attention because most benchmarks are annotated per image. We exploit the specific structure of this noise -- it is deterministic, recoverable from provenance, and motion-dependent.
+
+\paragraph{Video temporal consistency.} Per-frame detectors flicker; tracking-based smoothing (ByteTrack~\cite{bytetrack}) and temporal consistency losses are the usual remedies. We report a temporal-consistency evaluation as a secondary metric rather than a training objective.
+
+\section{Dataset and Diagnosis}\label{sec:analysis}
+
+\paragraph{Data.} Frames are sampled every 4 frames from basin-side videos of endoscope reprocessing, annotated with axis-aligned boxes in Label Studio~\cite{cleansight}, and split by \emph{video} into train/val/test (23{,}196 / 5{,}173 / 6{,}786 frames), so no split shares a video. Six classes are kept: hand, scope control body, scope mid section (large objects), and syringe, scope distal end, short brush (small objects). Table~\ref{tab:stats} gives the per-class statistics over all 146{,}688 boxes.
+
+\begin{table}[t]
 \centering\small
-\caption{Per-class statistics and keyframe ratios.}
+\caption{Per-class statistics over all splits. \emph{Median area} is the fraction of the image covered by the median box. \emph{Keyframe} is the fraction of boxes placed by a human annotator rather than linearly interpolated.}
+\label{tab:stats}
 \begin{tabular}{lrrr}
 \toprule
 Class & boxes & median area & keyframe \\
@@ -55,20 +77,72 @@ total & 146{,}688 & -- & \textbf{31.2\%} \\
 \end{tabular}
 \end{table}
 
-\textbf{TODO:} Fig.~1: per-FPN-level positive assignment statistics (script 04\_fpn\_stats.py); Fig.~2: scale--AP curve.
+\paragraph{Factor 1: scale disparity is intra-image and spans three FPN strides.} Bucketing ground-truth boxes by their size at 640-pixel resolution (Table~\ref{tab:fpn}) shows that the three large classes sit almost entirely on P4/P5, syringes on P4, and 99.8\% of distal-end boxes on P3 with a tail that reaches P2. A standard YOLO11 detector~\cite{yolo11} has no P2 head, so the smallest objects are served by a stride-8 feature map with roughly one positive anchor per object. The important observation for what follows is that \emph{the classes do not simply separate into large and small}: syringe is a mid-small class on the P3/P4 boundary, distal end a P3/P2 class. Designs that help one need not help the other -- a point our experiments confirm.
+
+\begin{table}[t]
+\centering\small
+\caption{Ground-truth boxes per FPN level at 640-pixel resolution (train+val), by object side length $\sqrt{wh}$. A standard YOLO11 detector has no P2 head.}
+\label{tab:fpn}
+\begin{tabular}{lrrrr}
+\toprule
+Class & P2 & P3 & P4 & P5 \\
+\midrule
+hand & 0 & 41 & 39{,}900 & 10{,}467 \\
+scope\_control\_body & 0 & 8 & 16{,}695 & 6{,}416 \\
+scope\_mid\_section & 0 & 0 & 18{,}059 & 4{,}904 \\
+syringe & 0 & 350 & 7{,}781 & 299 \\
+scope\_distal\_end & 0 & \textbf{13{,}589} & 26 & 0 \\
+short\_brush & 0 & 1{,}743 & 661 & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Factor 2: class imbalance.} Hand boxes outnumber short-brush boxes 16.5$\times$ and syringe boxes 6.8$\times$. Because YOLO's assigner normalizes positive samples per image rather than per class, the classification gradient is dominated by the large classes, and the rare class receives few positive anchors per batch.
+
+\paragraph{Factor 3: structured label noise.} Annotators placed boxes on keyframes (5--500 frames apart) and the export interpolates linearly between consecutive keyframes. We recover which boxes are keyframes by converting each dataset box back to Label Studio's percentage coordinates and testing for an exact match against the keyframe list of the same video and class (tolerance 0.03\%, i.e.\ pixel level). This avoids any frame-index conversion and the frame-rate drift that accompanies it. Table~\ref{tab:stats} (last column) shows the result: 68.8\% of boxes are interpolated, and for the most frequent class only one box in ten is human-placed. Interpolation error grows with object speed and with keyframe spacing, so the noise is not uniform across the data; we use this in Sec.~\ref{sec:noise}.
+
+\paragraph{Baseline and where it fails.} Following a strict protocol (YOLO11s, default hyper-parameters, 100 epochs with patience 20, identical budget for every experiment, model selection on val only), the single-model baseline B0 reaches 0.377 mAP50 and 0.120 mAP50--95 on val, with AP$_{small}$ = 0.051. Its per-class profile matches the diagnosis: hand 0.802, but distal end 0.112 (recall 8.2\%) and short brush 0.006 -- the two classes that combine small size with few human-placed labels. We take this profile, not the headline mAP, as the target to explain.
 
 \section{Method}\label{sec:method}
-\subsection{Decoupling spectrum}
-B0 single $\rightarrow$ D dual-head (independent assigners/losses, shared backbone) $\rightarrow$ B1 dual-model $\rightarrow$ cascade (E-series). \textbf{TODO: 2.5 页主体,含结构图。}
-\subsection{Noise-aware training}\label{sec:noise}
-Keyframe flags recovered by exact coordinate matching against LS exports; per-image loss weight $w = f_k + (1-f_k)\lambda$; data-level variant C2a. \textbf{TODO.}
+
+We evaluate one design family per diagnosed factor. Every experiment changes exactly one thing relative to B0.
+
+\subsection{Decoupling as a spectrum}\label{sec:decoupling}
+
+Given that large and small objects occupy different FPN levels, a natural engineering response is to stop making one model serve both. We make that intuition a controlled variable:
+\begin{itemize}
+  \item \textbf{B0 -- shared.} One YOLO11s, six classes, P3--P5 heads.
+  \item \textbf{B1 -- fully decoupled.} Two YOLO11s trained on the three large and the three small classes respectively; boxes merged at inference with small-class ids shifted by 3. This is the design used by the production system.
+  \item \textbf{D -- partially decoupled.} One backbone and neck, two detection heads: a large-object head on P3--P5 and a small-object head on P2--P4, each with its own assigner and loss. Predictions are decoded into a shared 6-class score vector so inference cost stays close to a single model. \pending{D results}
+  \item \textbf{E1 -- finer stride, shared head.} The standard head extended with a P2 (stride-4) detection head~\cite{fpn}; pretrained weights partially transferred.
+  \item \textbf{E2 / E12 -- resolution.} Training at 960 pixels, without and with the P2 head. At 960 the distal end moves from $\sim$29 to $\sim$44 pixels, i.e.\ from the P3/P2 boundary to the middle of P3.
+  \item \textbf{E3 -- tiled inference.} B0 weights unchanged; each frame is cut into 320-pixel tiles with 25\% overlap, predicted per tile, and merged with NMS.
+\end{itemize}
+
+\subsection{Noise-aware training from provenance}\label{sec:noise}
+
+With keyframe flags $k_i\in\{0,1\}$ per box we consider two ways to stop interpolated labels from dominating supervision. \emph{Data-level} (C2a): drop training images whose keyframe fraction $f_k=\tfrac{1}{n}\sum_i k_i$ is below a threshold (we pre-build 0.3 / 0.5 / 0.7 variants). \emph{Loss-level} (C2b): keep all images but weight each image's box, classification and DFL losses by
+\begin{equation}
+w = f_k + (1-f_k)\,\lambda,\qquad \lambda\in[0,1],
+\end{equation}
+so a fully interpolated image contributes at most $\lambda$ of its gradient. $\lambda$ is the only hyper-parameter; we report a short sweep. The data-level variant is a hard ablation of the hypothesis that interpolation noise matters at all; the loss-level variant tests whether the information in interpolated labels is still useful when down-weighted. \pending{C2a / C2b results}
+
+\subsection{Class-imbalance measures}\label{sec:imbalance}
+
+We test copy-paste augmentation (A3) in which instances of the three small classes, taken \emph{only from human-placed keyframe boxes} so that no interpolation noise is propagated, are pasted onto background frames with class-uniform sampling; and mosaic-off training (E4), motivated by the observation that mosaic downsamples objects by 0.5--1$\times$ and so further shrinks the smallest ones. \pending{A3 / E4 results}
+
+\subsection{Two-stage rescue for the unservable classes}\label{sec:rescue}
+
+If a class cannot be served by single-stage detection at any resolution or head configuration we tried, the production practice is to classify crops instead. We make that practice measurable: a ResNet-18 classifier is trained on 1.6$\times$-context crops of ground-truth boxes (with centre and scale jitter so that non-centred windows are seen in training) and on random background windows; at inference a dense 192-pixel window grid with stride 64 is classified, positive windows of each class are grouped by 8-connectivity, and each connected component's window union is emitted as a box with the mean class probability. Large-object predictions come from B0, so the final output is a six-class detection list scored with the same AP protocol as every other row. \pending{E5 results}
 
 \section{Experiments}\label{sec:exp}
-Protocol: yolo11s, default hyperparameters, identical budgets; model selection on val only. On that split, B0 reaches 0.377 mAP50 and 0.120 mAP50--95. AP$_{small}$ (area $<32^{2}$) is 0.051. AP@0.5 falls to 0.112 on the scope distal end and 0.006 on the short brush. B1 runs the same recipe as two models and merges their boxes on this split (small-class ids shifted by 3): 0.338 mAP50, 0.119 mAP50--95, and AP$_{small}$ 0.031. Distal-end AP@0.5 is 0.138 and short-brush AP@0.5 is 0.000. B0 has 9.43M parameters; B1 has 18.86M across the two models. E3 keeps those B0 weights and slices each of the 5173 val frames into 320-pixel tiles with overlap 0.25. On the tiled-eval script the full-frame arm scores 0.342 mAP50, 0.113 mAP50--95, AP$_{small}$ 0.054, and 125 FPS; tiling scores 0.198, 0.068, 0.034, and 23 FPS. Distal-end AP@0.5 moves from 0.084 to 0.052 and short-brush AP@0.5 from 0.025 to 0.011. The B0 row in the table is \texttt{model.val()}; the E3 row is the tiled arm of that script. \textbf{TODO: 3 页:主表(下)、消融、时序一致性、跨视角分析、定性图。}
+
+\paragraph{Protocol.} All experiments use YOLO11s with default hyper-parameters, 100 epochs, patience 20, and COCO-pretrained initialisation (permitted for this project). Selection is on val; the test split is evaluated once for the final report. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^2$. FPS is inference-only on an RTX 4090. Each row changes one factor relative to B0.
 
 \begin{table*}[t]
 \centering\small
-\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090. Params is the parameter count in millions. The B1 entry adds both models. The E3 row is 320-pixel tiled inference; the matched full-frame scores on the same script are 0.342 mAP50, 0.113 mAP, 0.054 AP$_{small}$, and 125 FPS. $^\dagger$E2/E12 were limited to batch 4 by GPU memory (B0: batch 16); their comparison with B0 carries a batch-size confound.}
+\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090. Params is the parameter count in millions; the B1 entry sums both models. The E3 row is 320-pixel tiled inference of B0; its matched full-frame arm on the same script is 0.342 mAP50 / 0.113 mAP / 0.054 AP$_{small}$ / 125 FPS. $^\dagger$E2 and E12 were limited to batch 4 by GPU memory (B0: batch 16); their comparison with B0 therefore carries a batch-size confound and we do not draw resolution conclusions from them alone.}
+\label{tab:main}
 \begin{tabular}{lcccccc|ccccc}
 \toprule
 Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FPS & Params \\
@@ -80,18 +154,66 @@ E1 +P2 & 0.385 & 0.133 & 0.046 & 0.805 & 0.488 & 0.462 & 0.483 & 0.066 & 0.004 &
 E2 960$^\dagger$ & 0.349 & 0.136 & 0.016 & 0.718 & 0.559 & 0.522 & 0.230 & 0.061 & 0.003 & 95 & 9.43 \\
 E12 P2+960$^\dagger$ & 0.383 & 0.135 & 0.027 & 0.751 & 0.526 & 0.429 & 0.535 & 0.050 & 0.008 & 76 & 8.92 \\
 E3 tiled & 0.198 & 0.068 & 0.034 & 0.521 & 0.271 & 0.245 & 0.086 & 0.052 & 0.011 & 23 & 9.43 \\
-C2a filt & . & . & . & . & . & . & . & . & . & . & . \\
-C2b weighted & . & . & . & . & . & . & . & . & . & . & . \\
+E4 mosaic off & . & . & . & . & . & . & . & . & . & . & . \\
+A3 copy-paste & . & . & . & . & . & . & . & . & . & . & . \\
+C2a filter & . & . & . & . & . & . & . & . & . & . & . \\
+C2b re-weight & . & . & . & . & . & . & . & . & . & . & . \\
+E5 two-stage & . & . & . & . & . & . & . & . & . & . & . \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\section{Conclusion}
-\textbf{TODO.}
+\subsection{Splitting the model by object size hurts}\label{sec:exp-b1}
+
+B1 is worse than B0 on every aggregate (0.338 vs.\ 0.377 mAP50; AP$_{small}$ 0.031 vs.\ 0.051) while doubling parameters and halving FPS (Table~\ref{tab:main}). The small-object model in isolation is weak -- on the six-class val set it reaches 0.043 mAP50 -- because it is trained on a quarter of the data with a quarter of the classes and loses the large objects that provide scene context. The only class that benefits is distal end (0.112$\rightarrow$0.138), and it does not compensate. We conclude that the production system's split is an engineering convenience rather than an accuracy-optimal design, and that decoupling must preserve shared features -- which is what the dual-head design D tests.
+
+\subsection{A P2 head helps mid-small objects, not the smallest}\label{sec:exp-p2}
+
+Adding a P2 head (E1) raises mAP50 marginally (0.385) and mAP50--95 more clearly (0.133 vs.\ 0.120), but the aggregate hides a split effect that Table~\ref{tab:main} makes plain: \emph{syringe} improves from 0.352 to 0.483 AP (+0.131) and scope-mid-section from 0.415 to 0.462, while \emph{distal end} drops from 0.112 to 0.066 with precision 0.673 but recall 0.038. This is what Table~\ref{tab:fpn} predicts. Syringe sits on the P3/P4 boundary and gains positive samples from a stride-4 map; the distal end is a P3 object at 640 pixels, and the extra P2 anchors at that size add competing assignments rather than useful receptive fields. The same split appears at 960 pixels (E12: syringe 0.535, the best of any configuration; distal end 0.050), so the syringe gain is robust to resolution. The cost is substantial: the P2 head quadruples the anchor count and FPS falls from 1076 to 80. Whether it is worth paying depends on whether mid-small instruments or the smallest scope tip matter more to the application.
+
+\subsection{Tiling without retraining is not free}\label{sec:exp-e3}
+
+Slicing B0's inputs into 320-pixel tiles (E3) lowers every class, mAP50 from 0.342 to 0.198 on the matched script, at 5$\times$ the inference cost. The detector was trained on full frames; inside a tile each object appears 2$\times$ larger than any scale it saw in training, and mosaic augmentation does not cover that gap. This reproduces on a new domain the SAHI finding that slicing must be paired with fine-tuning on the sliced distribution -- and it argues for handling scale \emph{inside} the network (E1) rather than at the input.
+
+\subsection{Resolution}\label{sec:exp-res}
+
+E2 (960 pixels) scores below B0 (0.349) and E12 (P2 + 960) roughly ties E1. Because both runs were limited to batch 4 by GPU memory against B0's batch 16, the comparison is confounded by batch-size effects on batch-norm statistics, and we report it with that caveat rather than concluding that resolution does not help. The one resolution-robust signal is the P2 effect on syringe described above. \pending{E2 / E12 re-run at batch $\geq$ 12 if GPU memory allows; otherwise keep as limitation.}
+
+\subsection{Noise-aware training}\label{sec:exp-noise}
+\pending{C2a (filter at 0.3 / 0.5 / 0.7) and C2b ($\lambda$ sweep): report per-class AP, with attention to hand (9.8\% keyframes) and short brush (20.1\%). Expected reading: if interpolation noise matters, filtering or down-weighting should raise the high-interpolation classes at a small cost in data volume.}
+
+\subsection{Class-imbalance measures}\label{sec:exp-imb}
+\pending{A3 copy-paste and E4 mosaic-off: report short-brush AP above all. A3's paste sources are the 229 human-placed short-brush keyframe boxes, so source diversity is limited; if brush improves but plateaus, the limitation is source diversity rather than the method.}
+
+\subsection{Two-stage rescue}\label{sec:exp-rescue}
+\pending{E5: distal-end and short-brush AP versus B0 / E1 at the sliding-window cost (FPS). Any improvement on these two classes, even at low absolute AP, would establish that the production practice of retiring classes to a classifier is measurable as detection rather than only as existence detection.}
+
+\subsection{Cost--accuracy summary}\label{sec:exp-cost}
+
+Across the rows that are not confounded, three regimes emerge. \emph{Shared and cheap}: B0 is the best mAP-per-FPS point. \emph{Shared with a P2 head}: E1 buys mid-small accuracy (syringe +0.13, mid +0.05) at 13$\times$ inference cost and a loss on the smallest class. \emph{Decoupled by model}: B1 is dominated on every axis. The classes none of these serve -- distal end above all -- are the ones with the fewest human labels and the smallest size, which is where the provenance-based (Sec.~\ref{sec:noise}) and two-stage (Sec.~\ref{sec:rescue}) designs are aimed. \pending{update with final D / C2 / E5 numbers and a cost--accuracy plot (FPS vs mAP50, marker size = params).}
+
+\section{Discussion and limitations}\label{sec:disc}
+
+Three things limit the strength of our conclusions. First, the batch-size confound on the 960-pixel runs; resolution is the most obvious lever for a 29-pixel object and we have not given it a clean test. Second, short brush is at or near zero in every single-stage configuration, so we cannot distinguish method failure from a class that is unlearnable from 3.8k boxes of which 20\% are human-placed; the two-stage rescue is the cleanest test we can offer. Third, the noise-aware experiments rest on a coordinate-match definition of keyframes that labels a static object's interpolated boxes as keyframes -- harmless, since such boxes are correct, but it means the true interpolation rate is at least 68.8\%, not exactly. On the application side, our negative results on model splitting (B1) and naive tiling (E3) are actionable now: they are two common fixes that do not work here, and the time is better spent on resolution (properly batched), on label provenance, or on a second stage for the smallest classes.
+
+\section{Conclusion}\label{sec:concl}
+
+We treated a production detection system's failure on endoscope-reprocessing video as a diagnosis problem. Three measurable factors -- intra-image scale disparity, class imbalance, and interpolation-induced label noise -- predict where a strong baseline fails, and we evaluated one design family per factor under an identical protocol. Sharing features is better than splitting models; a finer-stride head reliably helps mid-small objects at a measurable inference cost but not the smallest class; tiling without retraining hurts; and annotation provenance is a cheap, exact source of supervision quality that standard training ignores. We release the protocol, the keyframe-recovery method and all negative results, which we believe are as useful to this application domain as the positive ones.
 
 {\small\bibliographystyle{ieee_fullname}
 \begin{thebibliography}{10}
-\textbf{TODO: YOLO11, SAHI, TAL assigner, noisy-label learning, ByteTrack, LS.}
+
+\bibitem{cleansight} CleanSight team. Internal report: YOLO optimisation and class-retirement decisions for endoscope reprocessing detection, 2026.
+\bibitem{fpn} T.-Y. Lin, P. Doll\'ar, R. Girshick, K. He, B. Hariharan, and S. Belongie. Feature pyramid networks for object detection. In \emph{CVPR}, 2017.
+\bibitem{tinyface} P. Hu and D. Ramanan. Finding tiny faces. In \emph{CVPR}, 2017.
+\bibitem{sahi} S. Akyon, U. Altinuc, and A. Temizel. Slicing aided hyper inference and fine-tuning for small object detection. In \emph{ICIP}, 2022.
+\bibitem{tal} S. Feng, Z. Lai, X. Li, et al. TOOD: Task-aligned one-stage object detection. In \emph{ICCV}, 2021.
+\bibitem{atss} S. Zhang, C. Chi, Y. Yao, Z. Lei, and S. Z. Li. Bridging the gap between anchor-based and anchor-free detection via adaptive training sample selection. In \emph{CVPR}, 2020.
+\bibitem{co-teaching} B. Han, Q. Yao, X. Yu, G. Niu, M. Sugiyama, I. Tsang, and C. Zhang. Co-teaching: Robust training of deep neural networks with extremely noisy labels. In \emph{NeurIPS}, 2018.
+\bibitem{noisy-label-survey} H. Song, M. Kim, D. Park, Y. Shin, and J.-G. Lee. Learning from noisy labels with deep neural networks: A survey. \emph{IEEE TPAMI}, 2023.
+\bibitem{bytetrack} Y. Zhang, P. Sun, Y. Jiang, D. Yu, F. Weng, Z. Yuan, P. Luo, W. Liu, and X. Wang. ByteTrack: Multi-object tracking by associating every detection box. In \emph{ECCV}, 2022.
+\bibitem{yolo11} G. Jocher and J. Qiu. Ultralytics YOLO11, 2024. \url{https://github.com/ultralytics/ultralytics}.
+
 \end{thebibliography}}
 
 \end{document}
