@@ -30,6 +30,13 @@ runs/**/*
 datasets/
 *.pt
 
+# Paper build intermediates
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.blg
+paper/figs/_tmp/
+
 # OS / editor
 .DS_Store
 Thumbs.db

@@ -55,7 +55,14 @@ Guided by this diagnosis, we evaluate designs that each target one factor and re
 
 \section{Dataset and Diagnosis}\label{sec:analysis}
 
-\paragraph{Data.} Frames are sampled every 4 frames from basin-side videos of endoscope reprocessing, annotated with axis-aligned boxes in Label Studio~\cite{cleansight}, and split by \emph{video} into train/val/test (23{,}196 / 5{,}173 / 6{,}786 frames), so no split shares a video. Six classes are kept: hand, scope control body, scope mid section (large objects), and syringe, scope distal end, short brush (small objects). Table~\ref{tab:stats} gives the per-class statistics over all 146{,}688 boxes.
+\paragraph{Data.} Frames are sampled every 4 frames from basin-side videos of endoscope reprocessing, annotated with axis-aligned boxes in Label Studio~\cite{cleansight}, and split by \emph{video} into train/val/test (23{,}196 / 5{,}173 / 6{,}786 frames), so no split shares a video. Six classes are kept: hand, scope control body, scope mid section (large objects), and syringe, scope distal end, short brush (small objects). Table~\ref{tab:stats} gives the per-class statistics over all 146{,}688 boxes, and Fig.~\ref{fig:dataset} shows one example per class.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figs/fig1_dataset.jpg}
+\caption{The six target classes, one validation frame each. Only the boxes of the titled class are drawn (green). The large classes (top row) occupy a sizeable fraction of the frame; the small classes (bottom row) -- syringe, the scope distal end and the short brush -- are thin or tiny objects frequently adjacent to or occluded by the hands and the scope body.}
+\label{fig:dataset}
+\end{figure*}
 
 \begin{table}[t]
 \centering\small
@@ -77,7 +84,14 @@ total & 146{,}688 & -- & \textbf{31.2\%} \\
 \end{tabular}
 \end{table}
 
-\paragraph{Factor 1: scale disparity is intra-image and spans three FPN strides.} Bucketing ground-truth boxes by their size at 640-pixel resolution (Table~\ref{tab:fpn}) shows that the three large classes sit almost entirely on P4/P5, syringes on P4, and 99.8\% of distal-end boxes on P3 with a tail that reaches P2. A standard YOLO11 detector~\cite{yolo11} has no P2 head, so the smallest objects are served by a stride-8 feature map with roughly one positive anchor per object. The important observation for what follows is that \emph{the classes do not simply separate into large and small}: syringe is a mid-small class on the P3/P4 boundary, distal end a P3/P2 class. Designs that help one need not help the other -- a point our experiments confirm.
+\paragraph{Factor 1: scale disparity is intra-image and spans three FPN strides.} Bucketing ground-truth boxes by their size at 640-pixel resolution (Table~\ref{tab:fpn}) shows that the three large classes sit almost entirely on P4/P5, syringes on P4, and 99.8\% of distal-end boxes on P3 with a tail that reaches P2. A standard YOLO11 detector~\cite{yolo11} has no P2 head, so the smallest objects are served by a stride-8 feature map with roughly one positive anchor per object. The important observation for what follows is that \emph{the classes do not simply separate into large and small}: syringe is a mid-small class on the P3/P4 boundary, distal end a P3/P2 class. Designs that help one need not help the other -- a point our experiments confirm. Fig.~\ref{fig:scale} shows the gap in a single frame: hand boxes of $102{\times}181$ and $83{\times}60$ pixels coexist with a scope distal end of $34{\times}26$ pixels, a 33$\times$ difference in area within one image.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig3_scale.jpg}
+\caption{Intra-image scale disparity. One validation frame with all ground-truth boxes and their pixel sizes at native resolution. The hand and the scope control body are 30--40$\times$ larger in area than the scope distal end (orange, bottom), which must nevertheless be detected by the same model in the same forward pass.}
+\label{fig:scale}
+\end{figure}
 
 \begin{table}[t]
 \centering\small
@@ -99,7 +113,14 @@ short\_brush & 0 & 1{,}743 & 661 & 2 \\
 
 \paragraph{Factor 2: class imbalance.} Hand boxes outnumber short-brush boxes 16.5$\times$ and syringe boxes 6.8$\times$. Because YOLO's assigner normalizes positive samples per image rather than per class, the classification gradient is dominated by the large classes, and the rare class receives few positive anchors per batch.
 
-\paragraph{Factor 3: structured label noise.} Annotators placed boxes on keyframes (5--500 frames apart) and the export interpolates linearly between consecutive keyframes. We recover which boxes are keyframes by converting each dataset box back to Label Studio's percentage coordinates and testing for an exact match against the keyframe list of the same video and class (tolerance 0.03\%, i.e.\ pixel level). This avoids any frame-index conversion and the frame-rate drift that accompanies it. Table~\ref{tab:stats} (last column) shows the result: 68.8\% of boxes are interpolated, and for the most frequent class only one box in ten is human-placed. Interpolation error grows with object speed and with keyframe spacing, so the noise is not uniform across the data; we use this in Sec.~\ref{sec:noise}.
+\paragraph{Factor 3: structured label noise.} Annotators placed boxes on keyframes (5--500 frames apart) and the export interpolates linearly between consecutive keyframes. We recover which boxes are keyframes by converting each dataset box back to Label Studio's percentage coordinates and testing for an exact match against the keyframe list of the same video and class (tolerance 0.03\%, i.e.\ pixel level). This avoids any frame-index conversion and the frame-rate drift that accompanies it. Table~\ref{tab:stats} (last column) shows the result: 68.8\% of boxes are interpolated, and for the most frequent class only one box in ten is human-placed. Interpolation error grows with object speed and with keyframe spacing, so the noise is not uniform across the data; we use this in Sec.~\ref{sec:noise}. Fig.~\ref{fig:keyframe} shows a concrete case: between two sampled frames four source frames apart, the hand moves quickly, and the interpolated hand box in the second frame has drifted onto the wrist and forearm while the human-placed keyframe box fits the hand; the slowly moving scope sections are interpolated almost correctly. This is exactly the structured, motion-dependent noise that motivates down-weighting interpolated labels rather than treating all boxes alike.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig2_keyframe.jpg}
+\caption{Structured label noise. \textbf{Left:} a keyframe; the hand box (green) was placed by a human, the two scope boxes (red) are interpolations from neighbouring keyframes. \textbf{Right:} the next sampled frame, four source frames later. All boxes are interpolated (red). The fast-moving hand box has drifted onto the wrist, whereas the slow scope boxes remain accurate. 68.8\% of all boxes in the dataset are of this interpolated kind.}
+\label{fig:keyframe}
+\end{figure}
 
 \paragraph{Baseline and where it fails.} Following a strict protocol (YOLO11s, default hyper-parameters, 100 epochs with patience 20, identical budget for every experiment, model selection on val only), the single-model baseline B0 reaches 0.377 mAP50 and 0.120 mAP50--95 on val, with AP$_{small}$ = 0.051. Its per-class profile matches the diagnosis: hand 0.802, but distal end 0.112 (recall 8.2\%) and short brush 0.006 -- the two classes that combine small size with few human-placed labels. We take this profile, not the headline mAP, as the target to explain.
 
