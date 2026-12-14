@@ -16,8 +16,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PIL import Image
-
+from utils.coco_metrics import coco_ap_small
 from utils.common import DATASETS, RUNS, install_dataset_path_fix
 
 NAMES = ["hand", "scope_control_body", "scope_mid_section",
@@ -89,63 +88,16 @@ def evaluate(weight, data, name):
     return per_class(metrics, model.names), float(metrics.speed["inference"])
 
 
-def coco_ap_small(large_json, small_json):
+def merged_ap_small(large_json, small_json):
     """两边预测拼到同一套 6 类标注上,取 COCO AP_small(area<32²)。"""
-    from faster_coco_eval import COCO, COCOeval_faster
-
-    images, annotations, id_of = [], [], {}
-    ann_id = 1
     img_dir = UNIFIED / "images" / "val"
     lbl_dir = UNIFIED / "labels" / "val"
-    files = sorted(p for p in img_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
-    for i, img in enumerate(files, start=1):
-        with Image.open(img) as im:
-            w, h = im.size
-        id_of[img.stem] = i
-        images.append({"id": i, "file_name": img.name, "width": w, "height": h})
-        label = lbl_dir / f"{img.stem}.txt"
-        if not label.exists():
-            continue
-        for line in label.read_text(encoding="utf-8").splitlines():
-            parts = line.split()
-            if len(parts) < 5:
-                continue
-            cls = int(parts[0])
-            cx, cy, bw, bh = (float(x) for x in parts[1:5])
-            bw *= w
-            bh *= h
-            x = cx * w - bw / 2
-            y = cy * h - bh / 2
-            annotations.append({
-                "id": ann_id, "image_id": i, "category_id": cls + 1,
-                "bbox": [x, y, bw, bh], "area": bw * bh, "iscrowd": 0,
-            })
-            ann_id += 1
-    gt = {
-        "images": images, "annotations": annotations,
-        "categories": [{"id": i + 1, "name": n} for i, n in enumerate(NAMES)],
-    }
-
-    def load(path, offset):
-        rows = []
-        for rec in json.loads(Path(path).read_text(encoding="utf-8")):
-            stem = Path(rec.get("file_name") or str(rec["image_id"])).stem
-            rows.append({
-                "image_id": id_of[stem],
-                "category_id": int(rec["category_id"]) + offset,
-                "bbox": rec["bbox"],
-                "score": rec["score"],
-            })
-        return rows
-
-    preds = load(large_json, 0) + load(small_json, 3)
-    coco = COCO(gt)
-    ev = COCOeval_faster(coco, coco.loadRes(preds), iouType="bbox")
-    ev.evaluate()
-    ev.accumulate()
-    ev.summarize()
-    raw = float(ev.stats_as_dict["AP_small"])
-    return raw / 100.0 if raw > 1 else raw
+    files = sorted(img for img in img_dir.iterdir() if img.suffix.lower() in {".jpg", ".jpeg", ".png"})
+    return coco_ap_small(
+        ((img, lbl_dir / f"{img.stem}.txt") for img in files), NAMES,
+        [(json.loads(path.read_text(encoding="utf-8")), offset)
+         for path, offset in ((large_json, 0), (small_json, 3))],
+    )
 
 
 def main():
@@ -166,8 +118,8 @@ def main():
     summary = {
         "map50": sum(classes[n]["map50"] for n in NAMES) / len(NAMES),
         "map": sum(classes[n]["map"] for n in NAMES) / len(NAMES),
-        "ap_small": coco_ap_small(RUNS / "B1_large_on6" / "predictions.json",
-                                  RUNS / "B1_small_on6" / "predictions.json"),
+        "ap_small": merged_ap_small(RUNS / "B1_large_on6" / "predictions.json",
+                                    RUNS / "B1_small_on6" / "predictions.json"),
         "fps": 1000.0 / (t_large + t_small),
         "params": {"large": n_large, "small": n_small, "total": n_large + n_small},
         "inference_ms": {"large": t_large, "small": t_small},

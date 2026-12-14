@@ -40,3 +40,20 @@ python -c "from utils import stats; stats.main()"   # 数据分布统计
 ```
 
 设备自动选 CUDA / MPS / CPU。无本地 GPU 时建议在 Colab / AutoDL 上运行。
+
+## E1、E2、E12 实验
+
+在 Linux GPU 主机上生成 `unified_6cls` 后，先把 COCO 预训练的 `yolo11s.pt` 放在 `pipeline/`，再选一张空闲 GPU。下面的 GPU 编号对应 `nvidia-smi`。
+
+```bash
+bash pipeline/run_e_series.sh E1 0 --smoke
+bash pipeline/run_e_series.sh E1 0
+bash pipeline/run_e_series.sh E2 1
+bash pipeline/run_e_series.sh E12 0
+```
+
+每条命令会训练后验证。`--smoke` 将预算设为 1 个 epoch，日志保存到 `pipeline/runs/<实验名>-smoke/`。正式实验的 batch 默认使用 `config.yaml`。如需调整，在三次正式训练中使用相同的 `SCOPEPATROL_BATCH`。
+
+使用 Ultralytics 8.3 时，安装 `faster-coco-eval` 即可在验收报告中补算 `AP_small`。
+
+固定训练 batch 时，验证默认沿用 `SCOPEPATROL_BATCH`。如需单独降低验证显存，可设置 `SCOPEPATROL_VAL_BATCH`。如果训练已保存 `best.pt`，可直接补验证，例如 `SCOPEPATROL_VAL_BATCH=1 bash pipeline/run_e_series.sh E1 0 --val-only`。

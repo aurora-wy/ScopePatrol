@@ -23,13 +23,15 @@ def install_dataset_path_fix() -> None:
     if getattr(orig, "_sp_fixed", False):
         return
 
-    def check_det_dataset(dataset, autodownload=True, split=""):
+    def check_det_dataset(dataset, *args, **kwargs):
         file = Path(str(dataset))
         cwd = os.getcwd()
         if file.suffix in {".yaml", ".yml"} and file.is_file():
+            file = file.absolute()
+            dataset = str(file)
             os.chdir(file.parent)
         try:
-            return orig(dataset, autodownload=autodownload, split=split)
+            return orig(dataset, *args, **kwargs)
         finally:
             os.chdir(cwd)
 
