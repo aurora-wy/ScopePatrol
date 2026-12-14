@@ -68,7 +68,7 @@ Protocol: yolo11s, default hyperparameters, identical budgets; model selection o
 
 \begin{table*}[t]
 \centering\small
-\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090. Params is the parameter count in millions. The B1 entry adds both models. The E3 row is 320-pixel tiled inference; the matched full-frame scores on the same script are 0.342 mAP50, 0.113 mAP, 0.054 AP$_{small}$, and 125 FPS.}
+\caption{Validation results. Per-class columns are AP@0.5. AP$_{small}$ is COCO AP at IoU 0.50:0.95 for boxes with area $<32^{2}$. FPS is inference-only on an RTX 4090. Params is the parameter count in millions. The B1 entry adds both models. The E3 row is 320-pixel tiled inference; the matched full-frame scores on the same script are 0.342 mAP50, 0.113 mAP, 0.054 AP$_{small}$, and 125 FPS. $^\dagger$E2/E12 were limited to batch 4 by GPU memory (B0: batch 16); their comparison with B0 carries a batch-size confound.}
 \begin{tabular}{lcccccc|ccccc}
 \toprule
 Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FPS & Params \\
@@ -76,9 +76,9 @@ Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FP
 B0 single 6-cls & 0.377 & 0.120 & 0.051 & 0.802 & 0.577 & 0.415 & 0.352 & 0.112 & 0.006 & 1076 & 9.43 \\
 B1 dual-model & 0.338 & 0.119 & 0.031 & 0.817 & 0.537 & 0.356 & 0.180 & 0.138 & 0.000 & 540 & 18.86 \\
 D dual-head & . & . & . & . & . & . & . & . & . & . & . \\
-E1 +P2 & . & . & . & . & . & . & . & . & . & . & . \\
-E2 960 & . & . & . & . & . & . & . & . & . & . & . \\
-E12 P2+960 & . & . & . & . & . & . & . & . & . & . & . \\
+E1 +P2 & 0.385 & 0.133 & 0.046 & 0.805 & 0.488 & 0.462 & 0.483 & 0.066 & 0.004 & 80 & 8.92 \\
+E2 960$^\dagger$ & 0.349 & 0.136 & 0.016 & 0.718 & 0.559 & 0.522 & 0.230 & 0.061 & 0.003 & 95 & 9.43 \\
+E12 P2+960$^\dagger$ & 0.383 & 0.135 & 0.027 & 0.751 & 0.526 & 0.429 & 0.535 & 0.050 & 0.008 & 76 & 8.92 \\
 E3 tiled & 0.198 & 0.068 & 0.034 & 0.521 & 0.271 & 0.245 & 0.086 & 0.052 & 0.011 & 23 & 9.43 \\
 C2a filt & . & . & . & . & . & . & . & . & . & . & . \\
 C2b weighted & . & . & . & . & . & . & . & . & . & . & . \\

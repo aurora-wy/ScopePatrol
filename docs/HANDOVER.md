@@ -79,6 +79,38 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 3. D 解耦双头(先 1 epoch smoke)、C2a/C2b(噪声感知,数据/代码就绪)
 4. 可视化三件套 + demo 视频 + 论文填充
 
+## 9. 剩余工作分工(12-14 更新,本机无 GPU)
+
+### 本地已完成 / 持续可做(负责人:本项目数据侧)
+
+- [x] 结果汇总表:runs/results_summary.md(08,注意=末 epoch 口径,论文以 acceptance_report 为准)
+- [x] 论文主表 B0/B1/E1/E2/E12/E3 行已填(含 batch=4 脚注)
+- [ ] 论文正文填充(方法/实验分析文字,随时可写)
+- [ ] 实验结果解读与注册表维护(每个实验推送后即时更新)
+
+### 需要 GPU 的队列(组员执行,按优先级)
+
+| # | 实验 | 命令(pipeline/ 下) | 预计耗时 |
+|---|---|---|---|
+| 1 | **E5 两阶段救援 train** | `python 10_roi_rescue.py train runs/E5_rescue` | ~15 min |
+| 2 | **E5 两阶段救援 eval** | `python 10_roi_rescue.py eval runs/E5_rescue runs/B0/weights/best.pt` | ~30 min |
+| 3 | **D 解耦双头 smoke** | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D-smoke --epochs 1 --batch 4` | ~10 min;通过后再跑全量 --exp D |
+| 4 | C-sch1 日程包 | `python 01_train.py unified_6cls --exp C-sch1 --cos-lr --label-smoothing 0.1 --close-mosaic 10` | ~1 h |
+| 5 | C2a 噪声过滤 | `python 01_train.py unified_6cls_kf50 --exp C2a` | ~40 min(数据集小) |
+| 6 | A3 copy-paste | `python 01_train.py unified_6cls_cp --exp A3` | ~1.5 h(数据集大 8k+35k 帧) |
+| 7 | C-cap1 容量 | `python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1` | ~2 h |
+| 8 | E4 mosaic off | `python 01_train.py unified_6cls --exp E4 --mosaic 0` | ~1 h |
+| 9 | FPN 预测侧(证据图) | `python 04_fpn_stats.py unified_6cls runs/B0/weights/best.pt` | ~10 min |
+| 10 | 跨视角分组 AP | `python 09_viewpoint_stats.py runs/B0/weights/best.pt`(或最终模型) | ~20 min |
+| 11 | 可视化三件套 + demo 视频 | `06_visualize.py` / `07_stitch_demo.py`(最终模型定下后) | ~30 min |
+
+注:E2 复跑(batch≥12)与 E12 复跑视卡宽裕程度,优先级最低——负结果+混淆标注已可写入论文。
+
+### 数据资产位置(组员机器需重建时)
+
+- unified_6cls_cp(A3) / unified_6cls_kf*(C2a) / runs/E5_rescue/crops(E5):**不入 git**,重建命令见 experiment-registry 对应行
+- keyflags:需 data/ls_exports/(向数据侧负责人索取)后跑 03_build_keyflags.py
+- 每个 GPU 实验跑完:`git add pipeline/runs/<exp> && git push`——结果即时可见,也是提交物(2)
 ## 8. 历史里程碑
 
 - 11-21 仓库建立、管线精简、TODO/注册表
