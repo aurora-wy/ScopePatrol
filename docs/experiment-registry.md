@@ -17,8 +17,8 @@
 | B0 | 单模型 6 类基线,默认超参 | `python 01_train.py unified_6cls --exp B0` | ✅ 完成(12-08,PotassiumFl) |
 | B1 | 双模型分组(曦源现状) | `python 01_train.py group1_large --exp B1_large` + `group2_small --exp B1_small` | ✅ 完成(12-08,PotassiumFl,PR#3) |
 | E1 | B0 + P2 检测头 | python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1 | ✅ 完成(12-13,aurora-wy,PR#5) |
-| E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | 待跑 |
-| E12 | E1+E2 组合 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --imgsz 960 --exp E12` | 待跑 |
+| E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | ✅ 完成(12-14,aurora-wy,PR#6;⚠️ batch=4 见结果表注) |
+| E12 | E1+E2 组合 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --imgsz 960 --exp E12` | ✅ 完成(12-14,aurora-wy,PR#6;⚠️ batch=4 见结果表注) |
 | E4 | B0 + mosaic_off(曦源探针:对 distal_end 有利) | `python 01_train.py unified_6cls --exp E4` + 在 01_train.py 加 mosaic 透传(或直接改 config) | 待跑 |
 | E5/R1 | 两阶段 ROI 分类救援(改架构:大类=B0,小类=滑窗+ResNet18+聚类成框;曦源生产路线的可出框版) | `python 10_roi_rescue.py build` → `train runs/E5_rescue` → `eval runs/E5_rescue runs/B0/weights/best.pt` | ✅ 裁片就绪(train 正样本 distal 10,345 / syr 7,644 / brush 1,945 + bg 46,392);等 GPU train+eval |
 | E3 | B0 + SAHI 切片推理(推理侧,无训练) | `python 05_tiled_eval.py runs/B0/weights/best.pt unified_6cls --tile 320 --imgsz 640 --limit 100000` | ✅ 完成(12-10,PotassiumFl) |
@@ -76,5 +76,9 @@ python 01_train.py unified_6cls_kf50 --exp C2a
 |------|------|-----|-----------|------------|------|
 | 12-08 | B0 | 远程卡(53 min,epoch 29 早停) | **0.377** | hand 0.802 / ctrl 0.577 / mid 0.415 / syr 0.352 / **distal 0.112** / **brush 0.006**;AP_small 0.051 | 全默认超参,协议合规;验收 FAIL 符合预期——小类崩塌即论文动机 |
 | 12-08 | B1 | 同卡 | **0.338**(合并后) | hand 0.817 / ctrl 0.537 / mid 0.356 / syr 0.180 / distal 0.138 / brush 0.000;AP_small 0.031 | **双模型分组完败 B0**:mAP50 -0.039、AP_small 近半、参数 18.86M vs 9.43M、FPS 540 vs 1076 —— "分组=工程妥协"假设被证伪,解耦谱系研究价值成立 |
+| 12-14 | E2(960) | 同卡 | **0.349** | hand 0.718 / ctrl 0.559 / mid 0.522 / syr 0.230 / distal 0.061 / brush 0.003;AP_small 0.016 | 低于 B0(0.377),全类下降 |
+| 12-14 | E12(P2+960) | 同卡 | **0.383** | hand 0.751 / ctrl 0.526 / mid 0.429 / **syr 0.535(全场最佳)** / distal 0.050 / brush 0.008;AP_small 0.027 | syr 继续受益于 P2;distal 仍无起色 |
+
+**⚠️ E2/E12 混淆标注(论文必写)**:两个实验因显存所限用 **batch=4**(B0 为 batch=16 @640),小 batch 的 BN 统计噪声会系统性压低指标;负结果应解读为"batch=4 + 960 组合失败",不能归因于分辨率本身。复跑条件:batch ≥12(需更大显存)或 imgsz 800 折中。当前证据链:P2 对 syringe(+0.13~0.18)稳定有效、对 distal_end 无效;高分辨率未兑现预期。
 | 12-13 | E1(P2 头) | 同卡 | **0.385** | hand 0.805 / ctrl 0.488 / mid 0.462 / **syr 0.483(+0.131!)** / **distal 0.066(-0.046)** / brush 0.004;AP_small 0.046;FPS 1076→80;参数 8.9M | **方向分化**:P2 救回 syringe(中-小尺寸),但 distal_end 反而更差(P=0.673 但 R=0.038);@640 下 distal(~20px)本属 P3 管辖,P2 新增锚点引入竞争噪声;**结论:P2 需配高分辨率才对最小类生效 → E12(P2+960)成为关键实验**;FPS 降 13 倍是 P2 锚点数代价 |
 | 12-10 | E3 | RTX 4090 | **0.198**(切片) | hand 0.521 / ctrl 0.271 / mid 0.245 / syr 0.086 / distal 0.052 / brush 0.011;AP_small 0.034 | 同脚本整图 mAP50 0.342、mAP50-95 0.113、AP_small 0.054、FPS 125;切片 FPS 23、参数 9.43M。tile 320、overlap 0.25、val 全量 5173。六类 AP@0.5 全部下降。主表 B0 的 0.377 来自 `model.val()`,与这一列不是同一次推理。**解读:负结果 = 整图@640 训练与 tile@320 推理的尺度分布错配,佐证 E1(网络内尺度处理)优于无重训练盲切片;论文写为"slicing without retraining is not free"** |
