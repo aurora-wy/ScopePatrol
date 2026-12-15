@@ -161,12 +161,19 @@ def train(out_dir, epochs=5):
             opt.step()
         model.eval()
         ok = n = 0
+        per_cls = defaultdict(lambda: [0, 0])        # 类 -> [正确, 总数]
         with torch.no_grad():
             for x, y in dvl:
-                ok += (model(x.to(dev)).argmax(1).cpu() == y).sum().item()
+                pred = model(x.to(dev)).argmax(1).cpu()
+                ok += (pred == y).sum().item()
                 n += len(y)
+                for p_, y_ in zip(pred.tolist(), y.tolist()):
+                    per_cls[y_][1] += 1
+                    per_cls[y_][0] += int(p_ == y_)
         acc = ok / max(1, n)
-        print(f"epoch {ep + 1}: val acc {acc:.3f}")
+        per = "  ".join(f"{cls_names[c]} {v[0] / max(1, v[1]):.2f}" for c, v in sorted(per_cls.items()))
+        print(f"epoch {ep + 1}: val acc {acc:.3f} | per-class: {per}")
+        # 若救援类召回接近 0 而总体 acc 高 => 分类器塌缩到背景,需类加权
         if acc > best:
             best = acc
             torch.save(model.state_dict(), out_dir / "model.pt")
@@ -174,7 +181,7 @@ def train(out_dir, epochs=5):
 
 
 # ------------------------------------------------------------------ eval
-def eval_rescue(out_dir, b0_weights, limit=0):
+def eval_rescue(out_dir, b0_weights, limit=0, thr=0.6):
     import numpy as np
     import torch
     import torch.nn as nn
@@ -215,7 +222,7 @@ def eval_rescue(out_dir, b0_weights, limit=0):
         # 同类正窗口聚类(阈值 0.6;按网格坐标 8 连通)
         preds = []
         for ci in range(3):                                        # 3 个救援类
-            mask = probs[:, ci] > 0.6
+            mask = probs[:, ci] > thr
             cells = defaultdict(list)
             for i, w in enumerate(windows):
                 if mask[i]:
@@ -250,13 +257,10 @@ def eval_rescue(out_dir, b0_weights, limit=0):
                 score = float(np.mean([probs[i, ci] for i in comp]))
                 preds.append((x1, y1, x2, y2, score, cls_id))
         # B0 负责大目标 + 保留 B0 的大类预测,救援类用本阶段
-        r = b0.predict(str(img), verbose=False)[0]
-        for b in r.boxes:
-            c = int(b.cls)
-            if c not in RESCUE:                                    # 大类留给 B0
-                preds.append((float(b.xyxy[0][0]), float(b.xyxy[0][1]),
-                              float(b.xyxy[0][2]), float(b.xyxy[0][3]),
-                              float(b.conf), c))
+        # 大类来自 B0:conf=0.001 与 model.val() 口径一致(E3 的做法),否则 AP 系统性偏低
+        for (x1, y1, x2, y2, s, c) in tiled.predict_full(b0, img, 640, conf=0.001):
+            if c not in RESCUE:
+                preds.append((x1, y1, x2, y2, s, c))
         rescue_p[img] = tiled.nms(preds, 0.5)
         gts[img] = tiled.load_gt(img)
         if (k + 1) % 100 == 0:
@@ -264,7 +268,7 @@ def eval_rescue(out_dir, b0_weights, limit=0):
 
     aps = tiled.ap_per_class(rescue_p, gts)
     lines = ["# E5/R1 两阶段救援评测", "",
-             f"val 图数:{len(imgs)};滑窗 {WINDOW}px/步 {STRIDE}/类阈 0.6;大类=B0,救援类=滑窗分类", "",
+             f"val 图数:{len(imgs)};滑窗 {WINDOW}px/步 {STRIDE}/类阈 {thr};大类=B0(conf 0.001),救援类=滑窗分类", "",
              "| 类别 | E5 AP50 | (B0 对照) |", "|---|---|---|",
              "| hand | %s | 0.802 |" % aps.get("hand", 0),
              "| scope_control_body | %s | 0.577 |" % aps.get("scope_control_body", 0),
@@ -284,6 +288,7 @@ def main():
     ap.add_argument("b0", nargs="?", help="eval: B0 权重路径")
     ap.add_argument("--epochs", type=int, default=5)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--thr", type=float, default=0.6, help="救援类窗口置信阈值;建议先扫 0.3/0.4/0.5/0.6")
     a = ap.parse_args()
     p = Path(a.path)
     if a.cmd == "build":
@@ -292,7 +297,7 @@ def main():
         p.mkdir(parents=True, exist_ok=True)
         train(p, a.epochs)
     else:
-        eval_rescue(p, a.b0, a.limit)
+        eval_rescue(p, a.b0, a.limit, a.thr)
 
 
 if __name__ == "__main__":

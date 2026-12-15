@@ -20,13 +20,18 @@ __pycache__/
 *.pyc
 .venv/
 
-# Training artifacts(但保留 results.csv / args.yaml,进度可见 + 提交物(2))
-runs/*
-!runs/**/
-runs/**/*
-!runs/**/results.csv
-!runs/**/args.yaml
-!runs/**/*.md
+# Training artifacts(目录在 pipeline/runs,不是仓库根的 runs/)
+# 默认全部忽略;只放行 results.csv / args.yaml / *.md。裁片、曲线图、权重不入库。
+pipeline/runs/**
+!pipeline/runs/
+!pipeline/runs/**/
+!pipeline/runs/**/results.csv
+!pipeline/runs/**/args.yaml
+!pipeline/runs/**/*.md
+pipeline/runs/**/*.jpg
+pipeline/runs/**/*.jpeg
+pipeline/runs/**/*.png
+pipeline/runs/**/*.webp
 datasets/
 *.pt
 
