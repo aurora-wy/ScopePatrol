@@ -111,6 +111,12 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 - unified_6cls_cp(A3) / unified_6cls_kf*(C2a) / runs/E5_rescue/crops(E5):**不入 git**,重建命令见 experiment-registry 对应行
 - keyflags:需 data/ls_exports/(向数据侧负责人索取)后跑 03_build_keyflags.py
 - 每个 GPU 实验跑完:`git add pipeline/runs/<exp> && git push`——结果即时可见,也是提交物(2)
+## 7.5 Git 历史注意事项(2026-12-15 决策)
+
+- **不要重写历史 / force push**。历史中有 4 个提交包含 64 个训练可视化图(22.4 MB),系早期 gitignore 规则路径写错(`runs/*` 应为 `pipeline/runs/*`)所致,已在 PR#7 修复并 `git rm --cached` 移出跟踪(本地文件保留)。
+- **决策:保留历史不改写**——助教可能审阅 git 历史作为过程证据,重写会抹掉真实开发轨迹(含此问题的发现与修复)。代价仅为仓库 +22 MB,可接受。
+- 当前 `.gitignore` 规则已验证生效;新增训练产物不会再入库。若未来确需清理,须全分支协调并通知所有克隆者,参考 `git filter-repo`。
+
 ## 8. 历史里程碑
 
 - 11-21 仓库建立、管线精简、TODO/注册表
