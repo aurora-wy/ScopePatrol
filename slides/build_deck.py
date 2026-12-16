@@ -18,7 +18,7 @@ from pptx.util import Inches, Pt, Emu
 HERE = Path(__file__).resolve().parent
 TPL = HERE / "xiyuan-template.pptx"
 OUT = HERE / "ScopePatrol-defense.pptx"
-FIGS = HERE.parent / "paper" / "figs"
+FIGS = HERE / "figs"
 
 RED = RGBColor(0xC0, 0x00, 0x00)
 DARKRED = RGBColor(0x7F, 0x16, 0x16)
@@ -166,22 +166,51 @@ def build():
     textbox(s, 2.08, 4.8, 9.17, 1.5, "成员:____________\n导师:____________\n2026 年 12 月 23 日", size=20, bold=True, line_spacing=1.3)
     slides.append(s)
 
-    # ---- 2 背景与任务
-    s = content_slide(prs, "01 / 背景与任务", "来自真实巡检系统的 6 类检测,35k 帧视频级 split", "02")
-    s.shapes.add_picture(str(FIGS / "fig1_dataset.jpg"), Inches(0.75), Inches(1.85), width=Inches(7.6))
-    rich(s, 8.7, 1.9, 4.3, 4.8, [
-        [("数据", True, RED)],
-        [("ModelScope cleansight-yolo,内镜洗消台旁监控视频,每 4 帧抽 1 帧;", False, INK)],
-        [("23,196 / 5,173 / 6,786", True, INK), (" 帧(train/val/test),按整段视频划分,无泄漏。", False, INK)],
-        [("任务", True, RED)],
-        [("6 类目标检测:手、内镜操控部、内镜中段(大目标);注射器、内镜头端、短毛刷(小目标)。输出框 + 置信度。", False, INK)],
-        [("为什么要研究", True, RED)],
-        [("曦源生产系统的 YOLO 在小目标上不达标,最终把 4 个小类「淘汰」出检测器。我们把这个问题当研究问题做。", False, INK)],
-    ], size=15)
+    # ---- 2 PJ 由来
+    s = content_slide(prs, "01 / 项目由来", "从曦源巡检系统的一个痛点出发:清洗台的器械与手,检测不准", "02")
+    s.shapes.add_picture(str(FIGS / "ls_annotation.png"), Inches(0.75), Inches(1.8), width=Inches(7.9))
+    rich(s, 9.0, 1.85, 4.0, 5.0, [
+        [("背景", True, RED)],
+        [("曦源「面向内镜洗消的 AI 巡检后端」:用台旁监控自动审查洗消流程是否合规。", False, INK)],
+        [("第一步是检测", True, RED)],
+        [("每帧识别操作者的手、内镜各段、清洗器械 —— 看似标准的 6 类检测。", False, INK)],
+        [("但生产系统不达标", True, RED)],
+        [("小目标 P/R 远低于阈值,最终多个类被「淘汰」出检测器。", False, INK)],
+        [("我们的问题", True, RED)],
+        [("为什么不达标?哪些设计真的有用? —— 不调参,先诊断。", True, INK)],
+    ], size=14)
+    textbox(s, 0.75, 6.7, 7.9, 0.3, "Label Studio 标注界面:视频抽帧后逐框标注(截图来自项目申请材料)", size=11, color=GREY)
     slides.append(s)
 
-    # ---- 3 现状(曦源对照)
-    s = content_slide(prs, "01 / 现状与问题", "生产系统小目标不达标,曦源选择「淘汰转分类」", "03")
+    # ---- 3 数据来源
+    s = content_slide(prs, "01 / 数据来源", "自建数据集已开源:34 段视频,每 4 帧抽 1 帧,按视频划分", "03")
+    s.shapes.add_picture(str(FIGS / "modelscope_page.png"), Inches(0.75), Inches(1.8), width=Inches(7.9))
+    table(s, 9.0, 1.85, 3.8, [
+        ["", "帧数"],
+        ["train(29 段)", "23,196"],
+        ["val(5 段)", "5,173"],
+        ["test(benchmark)", "6,786"],
+        ["合计", "35,155"],
+    ], col_widths=[2.3, 1.5], font_size=14, row_h=0.5)
+    rich(s, 9.0, 4.65, 3.8, 2.3, [
+        [("标注", True, RED)],
+        [("Label Studio,视频关键帧打框 + 线性插值;发布于 ModelScope(Apache 2.0)。", False, INK)],
+        [("划分", True, RED)],
+        [("按整段视频分 train/val/test,同一段视频绝不跨 split —— 无泄漏。", False, INK)],
+    ], size=13)
+    slides.append(s)
+
+    # ---- 4 六类目标
+    s = content_slide(prs, "01 / 检测目标", "六个类:三个大目标,三个小目标 —— 同一画面、同一模型", "04")
+    cards = ["hand", "scope_control_body", "scope_mid_section", "syringe", "scope_distal_end", "short_brush"]
+    for k, name in enumerate(cards):
+        x = 0.55 + k * 2.05
+        s.shapes.add_picture(str(FIGS / f"cls_{name}.jpg"), Inches(x), Inches(1.8), height=Inches(4.55))
+    textbox(s, 0.75, 6.5, 11.83, 0.4, "左三:手、操控部、中段(大目标)。右三:注射器、内镜头端、短毛刷(小目标)—— 后面所有难点都围绕「同一模型同时服务这六类」展开。", size=12, color=GREY)
+    slides.append(s)
+
+    # ---- 5 现状(曦源对照)
+    s = content_slide(prs, "01 / 现状与问题", "生产系统小目标不达标,曦源选择「淘汰转分类」", "05")
     table(s, 0.75, 1.85, 7.2, [
         ["类别", "曦源生产 P / R", "本工作 B0 AP@0.5"],
         ["hand", "0.89 / 0.84", "0.802"],
@@ -202,37 +231,37 @@ def build():
     textbox(s, 0.75, 7.02, 10.6, 0.3, "注:曦源数据来自其 registry 评估报告与中期答辩 PPT;本工作 B0 为 val 集 best.pt。", size=12, color=GREY)
     slides.append(s)
 
-    # ---- 4 难点一:尺度
-    s = content_slide(prs, "02 / 难点诊断", "同图 33 倍尺度差,跨三个 FPN stride", "04")
-    s.shapes.add_picture(str(FIGS / "fig3_scale.jpg"), Inches(0.75), Inches(1.85), width=Inches(5.3))
-    rich(s, 6.4, 1.9, 6.5, 4.9, [
-        [("hand 102×181 px  vs  distal_end 34×26 px", True, RED)],
-        [("同一帧、同一模型、同一次前向。", False, INK)],
+    # ---- 6 难点一:尺度
+    s = content_slide(prs, "02 / 难点诊断", "同一帧内,手与内镜头端面积相差 16 倍", "06")
+    s.shapes.add_picture(str(FIGS / "ppt_scale.jpg"), Inches(0.75), Inches(1.8), height=Inches(4.95))
+    rich(s, 6.1, 1.9, 6.6, 4.9, [
+        [("hand 153×123 px  vs  内镜头端 34×33 px", True, RED)],
+        [("同一帧、同一模型、同一次前向。训练分辨率 640 下,头端中位仅 29 px。", False, INK)],
         [("", False, INK)],
         [("逐层分布(GT 框 @640):", True, INK)],
-        [("hand / ctrl / mid  →  P4–P5(92% 的框在大目标主导层)", False, INK)],
-        [("syringe  →  P3/P4 边界(中-小目标)", False, INK)],
-        [("distal_end  →  99.8% 在 P3,尾部触 P2", True, INK)],
+        [("手 / 操控部 / 中段  →  P4–P5(92% 的框在大目标主导层)", False, INK)],
+        [("注射器  →  P3/P4 边界(中-小目标)", False, INK)],
+        [("内镜头端  →  99.8% 在 P3,尾部触 P2", True, INK)],
         [("", False, INK)],
         [("关键:类别不是简单的「大 vs 小」,而是跨三层分布 —— 帮一个不一定帮另一个。", True, RED)],
     ], size=15)
     slides.append(s)
 
-    # ---- 5 难点二:标签噪声
-    s = content_slide(prs, "02 / 难点诊断", "68.8% 的标注是插值出来的,hand 仅 9.8% 为人工", "05")
-    s.shapes.add_picture(str(FIGS / "fig2_keyframe.jpg"), Inches(0.75), Inches(1.85), width=Inches(8.4))
-    rich(s, 9.4, 1.9, 3.6, 4.9, [
+    # ---- 7 难点二:标签噪声
+    s = content_slide(prs, "02 / 难点诊断", "68.8% 的标注是插值出来的,hand 仅 9.8% 为人工", "07")
+    s.shapes.add_picture(str(FIGS / "ppt_keyframe.jpg"), Inches(0.75), Inches(1.8), width=Inches(8.3))
+    rich(s, 9.3, 1.9, 3.7, 4.9, [
         [("怎么来的", True, RED)],
         [("标注员只在关键帧下框(间隔 5–500 帧),导出时线性插值。", False, INK)],
-        [("怎么恢复", True, RED)],
-        [("数据集框换回 LS 百分比坐标,与该视频该类的关键帧精确匹配(容差 0.03%)。不碰帧号,规避 fps 漂移。", False, INK)],
+        [("右图", True, RED)],
+        [("4 帧之后,快速移动的手:插值框漂到了手腕;慢速的镜体几乎无偏。", True, INK)],
         [("为什么重要", True, RED)],
-        [("右图:快速移动的手,插值框漂到手腕;慢速镜体几乎无偏 —— 噪声是运动相关的、结构化的。", False, INK)],
+        [("噪声是运动相关、结构化的,不是随机噪声 —— 标准训练却把它当真值。", False, INK)],
     ], size=14)
     slides.append(s)
 
-    # ---- 6 难点三:baseline 崩塌
-    s = content_slide(prs, "02 / 难点诊断", "baseline 恰好在诊断预测的位置崩塌", "06")
+    # ---- 8 难点三:baseline 崩塌
+    s = content_slide(prs, "02 / 难点诊断", "baseline 恰好在诊断预测的位置崩塌", "08")
     s.shapes.add_picture(str(FIGS / "fig4_b0_perclass.png"), Inches(0.75), Inches(1.85), width=Inches(8.6))
     rich(s, 9.6, 1.9, 3.4, 4.9, [
         [("协议", True, RED)],
@@ -241,12 +270,12 @@ def build():
         [("mAP@0.5 0.377", True, INK)],
         [("AP_small 0.051", True, INK)],
         [("读法", True, RED)],
-        [("hand 0.80 → distal 0.11 → brush 0.006:小 + 少人工标注的类崩得最狠。预测与结果一致 —— 后面每个设计都对着这张图。", False, INK)],
+        [("手 0.80 → 头端 0.11 → 短毛刷 0.006:小 + 少人工标注的类崩得最狠。后面每个设计都对着这张图。", False, INK)],
     ], size=14)
     slides.append(s)
 
     # ---- 7 尝试全景
-    s = content_slide(prs, "03 / 我们做了什么", "12 种方案逐一验证:一半没成功,但每一个都有结论", "07")
+    s = content_slide(prs, "03 / 我们做了什么", "12 种方案逐一验证:一半没成功,但每一个都有结论", "09")
     rows = [
         ["难点", "尝试", "结果", "结论"],
         ["① 尺度悬殊", "按大小目标拆成两个模型(曦源生产做法)", "✗ mAP 0.377→0.338", "共享特征 > 拆分"],
@@ -266,7 +295,7 @@ def build():
     slides.append(s)
 
     # ---- 8 尺度:五次尝试
-    s = content_slide(prs, "03 / 难点① 尺度悬殊", "五种解法逐一验证:只有 P2 对中-小目标有效", "08")
+    s = content_slide(prs, "03 / 难点① 尺度悬殊", "五种解法逐一验证:只有 P2 对中-小目标有效", "10")
     table(s, 0.75, 1.8, 6.9, [
         ["方案", "mAP@0.5", "syringe", "distal", "FPS"],
         ["B0 基线", "0.377", "0.352", "0.112", "1076"],
@@ -275,20 +304,18 @@ def build():
         ["E2 960 分辨率†", "0.349 ✗", "0.230", "0.061", "95"],
         ["E12 P2+960†", "0.383 △", "0.535", "0.050", "76"],
         ["E3 切片推理", "0.198 ✗", "0.086", "0.052", "23"],
-    ], col_widths=[2.0, 1.3, 1.2, 1.2, 1.2], font_size=15, row_h=0.6)
-    rich(s, 8.0, 1.9, 5.0, 5.0, [
-        [("拆分模型为何失败", True, RED)],
-        [("小目标模型只拿到 1/4 数据、1/2 类别,且丢失大目标的场景上下文;唯一受益类 distal +0.026 不够补偿。", False, INK)],
-        [("P2 为何分化", True, RED)],
-        [("逐层分布早已预测:syringe 在 P3/P4 边界,stride-4 给了正样本;distal 在 640 下是 P3 对象,P2 的 4 倍锚点带来分配竞争。", False, INK)],
-        [("切片为何失败", True, RED)],
-        [("整图训练→切片里目标比训练时大 2 倍;与 SAHI 作者结论一致:切片须配合重训。", False, INK)],
-    ], size=15)
+    ], col_widths=[1.7, 1.1, 1.0, 1.0, 0.9], font_size=13, row_h=0.5)
+    rich(s, 6.3, 4.95, 6.8, 1.9, [
+        [("拆分模型", True, RED), (":小目标模型只拿到 1/4 数据、1/2 类别,丢失大目标上下文。", False, INK)],
+        [("P2 分化", True, RED), (":逐层分布早已预测 —— 注射器在 P3/P4 边界受益;头端在 640 下是 P3 对象,P2 锚点带来分配竞争。", False, INK)],
+        [("切片", True, RED), (":整图训练→切片内目标大 2 倍,须配合重训(SAHI 作者结论一致)。", False, INK)],
+    ], size=12)
+    s.shapes.add_picture(str(FIGS / "ppt_divergence.png"), Inches(6.3), Inches(1.75), width=Inches(6.2))
     textbox(s, 0.75, 6.75, 11.83, 0.3, "† E2/E12 受显存限制 batch=4(基线 16),含混淆,仅作参考不作分辨率结论。", size=11, color=GREY)
     slides.append(s)
 
     # ---- 9 噪声:溯源 + 感知训练
-    s = content_slide(prs, "03 / 难点② 标签噪声", "先把噪声量化,再让它变废为宝", "09")
+    s = content_slide(prs, "03 / 难点② 标签噪声", "先把噪声量化,再让它变废为宝", "11")
     rich(s, 0.75, 1.85, 5.9, 5.0, [
         [("第一步:恢复溯源信息", True, RED)],
         [("数据集框 → 换回 LS 百分比坐标 → 与该视频该类关键帧框精确匹配(容差 0.03%)。", False, INK)],
@@ -312,7 +339,7 @@ def build():
     slides.append(s)
 
     # ---- 10 架构 + 类不平衡
-    s = content_slide(prs, "03 / 难点③ 与架构级", "最小类救不回?换一条路:两阶段与数据增强", "10")
+    s = content_slide(prs, "03 / 难点③ 与架构级", "最小类救不回?换一条路:两阶段与数据增强", "12")
     rich(s, 0.75, 1.85, 5.9, 5.0, [
         [("两阶段救援(E5)", True, RED)],
         [("动机:曦源生产把 P/R<0.3 的类「淘汰」出 YOLO,转 ROI 分类做存在性判断 —— 但那不可评测。", False, INK)],
@@ -332,7 +359,7 @@ def build():
     slides.append(s)
 
     # ---- 11 结论
-    s = content_slide(prs, "04 / 结论与展望", "三个可带走的发现,和诚实的边界", "11")
+    s = content_slide(prs, "04 / 结论与展望", "三个可带走的发现,和诚实的边界", "13")
     for i, (n, t, d) in enumerate([
         ("01", "共享特征 > 拆分模型", "B1 在每个轴上劣于 B0;解耦应保留共享 backbone(D 实验)。"),
         ("02", "P2 是中-小目标的药,不是最小目标的药", "syringe +0.13 跨分辨率一致;distal_end 在所有结构变体下未救回。"),
@@ -350,7 +377,7 @@ def build():
     slides.append(s)
 
     # ---- 12 Q&A
-    s = content_slide(prs, "", "谢谢,欢迎提问", "12")
+    s = content_slide(prs, "", "谢谢,欢迎提问", "14")
     textbox(s, 0.75, 1.9, 11.8, 1.0, "代码、数据构建脚本与全部实验日志:github.com/lhh010/ScopePatrol", size=20, bold=True)
     rich(s, 0.75, 3.0, 11.8, 3.5, [
         [("备查页", True, RED)],
