@@ -42,6 +42,11 @@ paper/*.out
 paper/*.blg
 paper/figs/_tmp/
 
+# Slides build intermediates
+slides/_fudan_logo.png
+slides/tpl_probe.py
+slides/*.pages/
+
 # OS / editor
 .DS_Store
 Thumbs.db
