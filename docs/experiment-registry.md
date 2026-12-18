@@ -19,12 +19,12 @@
 | E1 | B0 + P2 检测头 | python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1 | ✅ 完成(12-13,aurora-wy,PR#5) |
 | E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | ✅ 完成(12-14,aurora-wy,PR#6;⚠️ batch=4 见结果表注) |
 | E12 | E1+E2 组合 | `python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --imgsz 960 --exp E12` | ✅ 完成(12-14,aurora-wy,PR#6;⚠️ batch=4 见结果表注) |
-| E4 | B0 + mosaic_off(曦源探针:对 distal_end 有利) | `python 01_train.py unified_6cls --exp E4` + 在 01_train.py 加 mosaic 透传(或直接改 config) | 待跑 |
+| E4 | B0 + mosaic_off(曦源探针:对 distal_end 有利) | `python 01_train.py unified_6cls --exp E4` + 在 01_train.py 加 mosaic 透传(或直接改 config) | ✅ 完成(12-18,PR#10) |
 | E5/R1 | 两阶段 ROI 分类救援(改架构:大类=B0,小类=滑窗+ResNet18+聚类成框;曦源生产路线的可出框版) | `python 10_roi_rescue.py build` → `train runs/E5_rescue` → `eval runs/E5_rescue runs/B0/weights/best.pt` | ✅ 裁片就绪(train 正样本 distal 10,345 / syr 7,644 / brush 1,945 + bg 46,392);等 GPU train+eval |
 | E3 | B0 + SAHI 切片推理(推理侧,无训练) | `python 05_tiled_eval.py runs/B0/weights/best.pt unified_6cls --tile 320 --imgsz 640 --limit 100000` | ✅ 完成(12-10,PotassiumFl) |
 | D | 解耦双检测头 | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D` | ✅ 完成(12-18,PotassiumFl,PR#8;含 D-smoke) |
 | C2a | 噪声感知·数据级(关键帧占比过滤) | 数据集已预生成(见下 C2a 小节) | ⚠️ 首轮数据有误,val/test 被过滤;已修复,待重跑 |
-| C-cap1 | 模型容量 yolo11m | python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1 | 待跑 |
+| C-cap1 | 模型容量 yolo11m | python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1 | ✅ 完成(12-18,PR#10) |
 | C-sch1 | 日程包:cos lr + label smoothing + close_mosaic | 透传后 --cos_lr --label_smoothing 0.1 --close_mosaic 10 | ✅ 完成(12-18,PR#9) |
 | C-res1 | 渐进分辨率(640→960 热启动) | --imgsz 960 + resume-weights 透传 | 待透传 |
 | C-tta1 | TTA 推理 | 02_validate 加 augment=True | 待透传 |
@@ -84,6 +84,8 @@ python 01_train.py unified_6cls_kf50 --exp C2a
 | 12-18 | A3(copy-paste) | 同卡 | 0.348 | hand 0.812 / ctrl 0.685 / mid 0.324 / syr 0.250 / distal 0.017;AP_small 0.014 | 低于 B0。ctrl +0.11 但小类全降 —— 粘贴源太少(brush 229 框),合成增强在此场景无效。干净的负结果 |
 | 12-18 | C2a(首轮,**无效**) | 同卡 | (0.342)* | mid 0.925*、distal 0.242*、ctrl 0.089*、AP_small 0.192* | **数字不可用**:kf_filter 把 val/test 也过滤了(val 仅剩 995/5173),在简单子集上评测。已修复为只过滤 train 并重建三套数据集(val/test=5173/6786 与 B0 一致)。**需重跑**;ctrl 崩到 0.089 提示过滤可能系统性去掉某类样本(该类关键率 40.9%),重跑后要查 |
 | 12-18 | E5 重跑 | 同卡 | 救援类全 0 | 大类回升(hand 0.696,仍低于 B0 0.802);救援类在 thr=0.6 下仍 0.0 | conf 修复生效(大类回升)。救援类 0 待 thr 扫描(0.3/0.4/0.5)+ 训练日志逐类 acc;若仍 0 → 真负结果,写 limitation |
+| 12-18 | C-cap1(yolo11m) | 同卡 | 0.375 | hand 0.810 / ctrl 0.449 / **mid 0.627(+0.21)** / syr 0.194 / **distal 0.159(+0.047)** / brush —;AP_small — | ≈ B0(0.377):**容量不是瓶颈**。mid 大涨、distal 小涨,但 syr 大跌(−0.16)—— 大模型重新分配了容量,最小类仍不行。yolo11m 参数 ~20M、训练时间×2,性价比低 |
+| 12-18 | E4(mosaic off) | 同卡 | 0.337 | hand 0.803 / ctrl 0.375 / mid 0.384 / syr 0.389 / distal 0.059;AP_small — | < B0。**曦源探针的 distal +0.027 未复现**(0.059 vs 0.112);ctrl −0.20。mosaic 在全量训练下仍是正则化主力,关掉弊大于利。干净的负结果 |
 
 **⚠️ E2/E12 混淆标注(论文必写)**:两个实验因显存所限用 **batch=4**(B0 为 batch=16 @640),小 batch 的 BN 统计噪声会系统性压低指标;负结果应解读为"batch=4 + 960 组合失败",不能归因于分辨率本身。复跑条件:batch ≥12(需更大显存)或 imgsz 800 折中。当前证据链:P2 对 syringe(+0.13~0.18)稳定有效、对 distal_end 无效;高分辨率未兑现预期。
 | 12-13 | E1(P2 头) | 同卡 | **0.385** | hand 0.805 / ctrl 0.488 / mid 0.462 / **syr 0.483(+0.131!)** / **distal 0.066(-0.046)** / brush 0.004;AP_small 0.046;FPS 1076→80;参数 8.9M | **方向分化**:P2 救回 syringe(中-小尺寸),但 distal_end 反而更差(P=0.673 但 R=0.038);@640 下 distal(~20px)本属 P3 管辖,P2 新增锚点引入竞争噪声;**结论:P2 需配高分辨率才对最小类生效 → E12(P2+960)成为关键实验**;FPS 降 13 倍是 P2 锚点数代价 |

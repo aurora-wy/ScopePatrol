@@ -175,9 +175,10 @@ E1 +P2 & 0.385 & 0.133 & 0.046 & 0.805 & 0.488 & 0.462 & 0.483 & 0.066 & 0.004 &
 E2 960$^\dagger$ & 0.349 & 0.136 & 0.016 & 0.718 & 0.559 & 0.522 & 0.230 & 0.061 & 0.003 & 95 & 9.43 \\
 E12 P2+960$^\dagger$ & 0.383 & 0.135 & 0.027 & 0.751 & 0.526 & 0.429 & 0.535 & 0.050 & 0.008 & 76 & 8.92 \\
 E3 tiled & 0.198 & 0.068 & 0.034 & 0.521 & 0.271 & 0.245 & 0.086 & 0.052 & 0.011 & 23 & 9.43 \\
-E4 mosaic off & \multicolumn{11}{l}{\textit{not run}} \\
+E4 mosaic off & 0.337 & 0.116 & 0.012 & 0.803 & 0.375 & 0.384 & 0.389 & 0.059 & 0.000 & 1076 & 9.43 \\
 A3 copy-paste & 0.348 & 0.127 & 0.014 & 0.812 & 0.685 & 0.324 & 0.250 & 0.017 & 0.000 & 1076 & 9.43 \\
 C-sch1 schedule & 0.361 & 0.120 & 0.015 & 0.787 & 0.589 & 0.384 & 0.361 & 0.037 & 0.000 & 1076 & 9.43 \\
+C-cap1 yolo11m & 0.375 & 0.127 & 0.026 & 0.810 & 0.449 & 0.627 & 0.194 & 0.159 & 0.000 & 520 & 20.1 \\
 C2a filter & \multicolumn{11}{l}{\textit{re-running (first run evaluated on a filtered val split; see text)}} \\
 E5 two-stage & . & . & . & . & . & . & . & . & . & . & . \\
 \bottomrule
@@ -206,7 +207,9 @@ E2 (960 pixels) scores below B0 (0.349) and E12 (P2 + 960) roughly ties E1. Beca
 \pending{C2a re-run on the corrected dataset (train-only filtering; val/test identical to B0). First run was evaluated on a val split that had also been filtered to high-keyframe frames and is therefore not comparable; we report it in the registry but not here. C2b not run.}
 
 \subsection{Class-imbalance measures}\label{sec:exp-imb}
-Copy-paste augmentation (A3) lowers mAP50 to 0.348 against B0's 0.377 (Table~\ref{tab:main}). The only class that benefits is scope control body (+0.11); every small class drops, and short brush stays at zero. We attribute this to the paste sources: to avoid propagating interpolation noise we pasted only human-placed keyframe boxes, of which short brush has 229 -- too few to cover the object's appearance variation -- so the synthetic instances are both repetitive and unlike real occurrences. Synthesising rare-class instances is not a substitute for collecting them in this domain. E4 (mosaic-off) was not run.
+Copy-paste augmentation (A3) lowers mAP50 to 0.348 against B0's 0.377 (Table~\ref{tab:main}). The only class that benefits is scope control body (+0.11); every small class drops, and short brush stays at zero. We attribute this to the paste sources: to avoid propagating interpolation noise we pasted only human-placed keyframe boxes, of which short brush has 229 -- too few to cover the object's appearance variation -- so the synthetic instances are both repetitive and unlike real occurrences. Synthesising rare-class instances is not a substitute for collecting them in this domain. Turning mosaic off (E4, motivated by a pilot result on a 2k-image subset) also hurts (0.337): on the full training set mosaic remains the dominant regulariser, and the small-object benefit seen in the pilot does not transfer.
+
+\paragraph{Capacity.} Doubling capacity (C-cap1, YOLO11m) leaves mAP50 unchanged (0.375). The larger model reallocates rather than adds: scope-mid-section gains 0.21 and distal end 0.05, while syringe loses 0.16. Capacity is not the binding constraint on the smallest classes.
 
 A training-schedule package (C-sch1: cosine LR, label smoothing 0.1, close-mosaic 10) also does not help (0.361), confirming that the gaps diagnosed in Sec.~\ref{sec:analysis} are structural rather than optimisation artefacts.
 
