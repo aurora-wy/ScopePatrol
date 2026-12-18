@@ -62,8 +62,9 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 
 ## 5. 论文状态
 
-- `paper/main.tex`:CVPR 双栏骨架,B0/B1 行已填;**提交前换官方 CVPR2027 模板**
-- 已有硬数字:类别统计表、31.2% 关键率、B0/B1 主表、FPN GT 证据([fpn-stats-gt.md](fpn-stats-gt.md))
+- `paper/main.tex` → `main.pdf`:**7 页完整正文**(本机 pdflatex 编译通过),含 5 张图(数据集样例/关键帧噪声/尺度差/B0 逐类崩塌/cost-accuracy)与 10 行主表;**提交前换官方 CVPR2027 模板**(文件头有说明)
+- 剩余 `\pending`:仅 C2a(§5.5,待重跑)与 E5(§5.7,待 thr 扫描)两处;D/E4/C2b 已按"未跑/负结果"写实
+- 答辩 PPT:`slides/ScopePatrol-defense.pptx` 17 页,由 `slides/build_deck.py` 生成 —— 改数字改脚本重跑,别手拖
 - 截止 2027-01-05,elearning 三件套:代码+权重(外链)、训练日志(runs)、论文 PDF(正文 ≤8 页)
 
 ## 6. 脚本速查(pipeline/ 下)
@@ -81,6 +82,12 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 | 08_collect_results.py | 汇总 runs → 论文主表 | 否 |
 | 09_viewpoint_stats.py | 跨视角统计/分组 AP | 视角 AP 需 GPU |
 | 10_roi_rescue.py | E5 两阶段救援(build 本机可跑) | train/eval 是 |
+| 11_paste_aug.py | A3 copy-paste 数据集生成 | 否 |
+| 12_paper_figures.py | 论文用图(fig1-3) | 否 |
+| 13_charts.py | 论文/PPT 图表(B0 逐类条形、cost-accuracy 散点) | 否 |
+| 14_ppt_figures.py | PPT 专用图(尺度/关键帧/分化哑铃/解耦谱系) | 否 |
+| 15_class_cards.py | PPT 六类目标卡片 | 否 |
+| utils/kf_filter.py | C2a 数据集(12-18 修正:**只过滤 train**) | 否 |
 
 ## 7. 待办队列(按截止 12-23 倒排)
 
