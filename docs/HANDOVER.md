@@ -12,18 +12,28 @@
 - 已证实的核心难点:① 同图 40× 尺度悬殊(distal_end 中位 0.30% 面积);② 68.8% 监督框是线性插值合成(31.2% 关键率);③ 类不平衡 14×
 - 三条实验主线:解耦谱系(B0→B1→D→级联)/ 元信息感知训练(keyflags、ec_tags)/ 分层架构(E5 两阶段救援)
 
-## 2. 当前状态(12-08 深夜)
+## 2. 当前状态(2026-12-18)
 
-| 实验 | 状态 | 结果 |
-|---|---|---|
-| B0 单模型 | ✅ | mAP50 0.377;hand 0.802 / distal 0.112 / brush 0.006 / AP_small 0.051 |
-| B1 双模型 | ✅ | 0.338 —— **分组输给单模型**,参数×2、FPS÷2;解耦谱系假设被证伪 |
-| CPU smoke | ✅ | 全链路验证(透传/数据集/训练/验证);hand mAP50 0.905 @ 2ep/300 图 |
-| E1/E12/E4/E3/D | **组员 GPU 队列** | 代码+数据全部就绪(见注册表) |
-| C-sch1/A3/C-cap1/C2a | 本人已备好,同样上组员的卡 | 数据集已生成、命令在注册表 |
+**答辩:12-23(周三)。论文提交:2027-01-05。**
 
-关键结论:识别率低是**任务固有难度**(曦源生产系统同样不达标,见 [xiyuan-yolo-findings.md](xiyuan-yolo-findings.md)),
-不是流程问题;论文卖点 = 针对三个已诊断难点的系统性方法与消融。
+| 实验 | 状态 | mAP50 | 一句话 |
+|---|---|---|---|
+| B0 单模型基线 | ✅ | **0.377** | 部署最优(FPS 1076);小类崩塌 |
+| B1 双模型分组 | ✅ | 0.338 | 拆分更差,参数×2 |
+| D 单骨干双头 | ✅ 12-18 | 0.325 | 拆 assigner 更差;syringe 未复现 E1 收益 |
+| E1 +P2 头 | ✅ | 0.385 | syringe +0.13,distal −0.05,FPS÷13 |
+| E2 960 | ✅ ⚠️batch4 | 0.349 | 含混淆,不作结论 |
+| E12 P2+960 | ✅ ⚠️batch4 | 0.383 | syringe 0.535 全场最佳 |
+| E3 切片推理 | ✅ | 0.198 | 全类下降,尺度要在网络内解 |
+| C-sch1 日程包 | ✅ 12-18 | 0.361 | 干净负结果 |
+| A3 copy-paste | ✅ 12-18 | 0.348 | 干净负结果(brush 粘贴源仅 229) |
+| **C2a 噪声过滤** | ⚠️ **待重跑** | — | 首轮 val/test 被误过滤,数字无效;kf_filter 已修复 |
+| **E5 两阶段救援** | ⚠️ **待 thr 扫描** | 救援类 0 | conf 已修;需 --thr 0.3/0.4 + 看逐类 acc |
+| E4 mosaic-off / C2b / C-cap1 | 未跑 | — | 时间不够则放弃,论文已注明 |
+
+**核心结论(论文/PPT 已写)**:四种解耦配置(共享 B0 / 共享+P2 E1 / 双头 D / 拆分 B1)**共享胜出**;P2 的收益来自共享头下的额外正样本,不是解耦本身。68.8% 标注为插值(可精确恢复)。日程包与合成增强均无益 —— 诊断出的难点是结构性的,不是调参能解的。
+
+**产出物状态**:论文 paper/main.pdf 7 页(8 页上限内,C2a/E5 两处 pending);答辩 PPT slides/ScopePatrol-defense.pptx 17 页(14 主 + 3 备用,4 处 PENDING);全部图表脚本化(12/13/14/15_*.py)。
 
 ## 3. 上手步骤(GPU 机器)
 
@@ -72,45 +82,38 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 | 09_viewpoint_stats.py | 跨视角统计/分组 AP | 视角 AP 需 GPU |
 | 10_roi_rescue.py | E5 两阶段救援(build 本机可跑) | train/eval 是 |
 
-## 7. 待办队列(按优先级)
+## 7. 待办队列(按截止 12-23 倒排)
 
-1. E1(P2 头)→ E12(P2+960)→ E4(mosaic_off):一条命令一个
-2. E5:train + eval(裁片已就绪)
-3. D 解耦双头(先 1 epoch smoke)、C2a/C2b(噪声感知,数据/代码就绪)
-4. 可视化三件套 + demo 视频 + 论文填充
+### 🔴 必须完成(否则论文/PPT 留空)
 
-## 9. 剩余工作分工(12-14 更新,本机无 GPU)
+- [ ] **C2a 重跑**(组员 GPU,~40 min):`git pull` 后先重建 kf50(val/test 已修正为与 B0 一致)
+  ```bash
+  cd pipeline
+  python utils/kf_filter.py ../cleansight-yolo/unified_6cls ../cleansight-yolo/unified_6cls_kf50 ../cleansight-yolo/keyflags 0.5
+  python 01_train.py unified_6cls_kf50 --exp C2a
+  ```
+  跑完 `git add pipeline/runs/C2a && git push`。注意查 scope_control_body 是否仍崩(首轮 0.089)。
+- [ ] **E5 thr 扫描**(组员 GPU,~20 min):
+  ```bash
+  python 10_roi_rescue.py eval runs/E5_rescue runs/B0/weights/best.pt --thr 0.3 --limit 300
+  python 10_roi_rescue.py eval runs/E5_rescue runs/B0/weights/best.pt --thr 0.4 --limit 300
+  ```
+  先看训练日志逐类 acc:若救援类召回≈0 → 分类器塌缩,记为真负结果,不再扫。
+- [ ] **12-20 周日晚:实验截止**,不再等新数字;之后的数字只进论文(1-05)不进 PPT。
 
-### 本地已完成 / 持续可做(负责人:本项目数据侧)
+### 🟡 本地可做(无 GPU)
 
-- [x] 结果汇总表:runs/results_summary.md(08,注意=末 epoch 口径,论文以 acceptance_report 为准)
-- [x] 论文主表 B0/B1/E1/E2/E12/E3 行已填(含 batch=4 脚注)
-- [ ] 论文正文填充(方法/实验分析文字,随时可写)
-- [ ] 实验结果解读与注册表维护(每个实验推送后即时更新)
+- [ ] C2a/E5 数字到达后:填论文 §5.5/§5.7 + 主表;填 PPT P11/P12 + 备用表 B1;删 `\pending`
+- [ ] PPT 封面填成员/导师名;在装有 MiSans 的机器上过一遍字体
+- [ ] 论文换官方 CVPR2027 模板(documentclass 替换,文件头有说明)
+- [ ] 12-22 排练一次(10 分钟计时 + Q&A 预演,预判题见 docs/defense-outline.md §四)
 
-### 需要 GPU 的队列(组员执行,按优先级)
+### ⚪ 可选(时间富余)
 
-| # | 实验 | 命令(pipeline/ 下) | 预计耗时 |
-|---|---|---|---|
-| 1 | **E5 两阶段救援 train** | `python 10_roi_rescue.py train runs/E5_rescue` | ~15 min |
-| 2 | **E5 两阶段救援 eval** | `python 10_roi_rescue.py eval runs/E5_rescue runs/B0/weights/best.pt` | ~30 min |
-| 3 | **D 解耦双头 smoke** | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D-smoke --epochs 1 --batch 4` | ~10 min;通过后再跑全量 --exp D |
-| 4 | C-sch1 日程包 | `python 01_train.py unified_6cls --exp C-sch1 --cos-lr --label-smoothing 0.1 --close-mosaic 10` | ~1 h |
-| 5 | C2a 噪声过滤 | `python 01_train.py unified_6cls_kf50 --exp C2a` | ~40 min(数据集小) |
-| 6 | A3 copy-paste | `python 01_train.py unified_6cls_cp --exp A3` | ~1.5 h(数据集大 8k+35k 帧) |
-| 7 | C-cap1 容量 | `python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1` | ~2 h |
-| 8 | E4 mosaic off | `python 01_train.py unified_6cls --exp E4 --mosaic 0` | ~1 h |
-| 9 | FPN 预测侧(证据图) | `python 04_fpn_stats.py unified_6cls runs/B0/weights/best.pt` | ~10 min |
-| 10 | 跨视角分组 AP | `python 09_viewpoint_stats.py runs/B0/weights/best.pt`(或最终模型) | ~20 min |
-| 11 | 可视化三件套 + demo 视频 | `06_visualize.py` / `07_stitch_demo.py`(最终模型定下后) | ~30 min |
+- [ ] E4 mosaic-off(曦源探针 +0.027):`python 01_train.py unified_6cls --exp E4 --mosaic 0`
+- [ ] 方案效果对比图(GT/B0/E1 三列):`06_visualize.py` 在 B0 与 E1 权重上各跑一次
+- [ ] 跨视角分组 AP:`09_viewpoint_stats.py runs/B0/weights/best.pt`
 
-注:E2 复跑(batch≥12)与 E12 复跑视卡宽裕程度,优先级最低——负结果+混淆标注已可写入论文。
-
-### 数据资产位置(组员机器需重建时)
-
-- unified_6cls_cp(A3) / unified_6cls_kf*(C2a) / runs/E5_rescue/crops(E5):**不入 git**,重建命令见 experiment-registry 对应行
-- keyflags:需 data/ls_exports/(向数据侧负责人索取)后跑 03_build_keyflags.py
-- 每个 GPU 实验跑完:`git add pipeline/runs/<exp> && git push`——结果即时可见,也是提交物(2)
 ## 7.5 Git 历史注意事项(2026-12-15 决策)
 
 - **不要重写历史 / force push**。历史中有 4 个提交包含 64 个训练可视化图(22.4 MB),系早期 gitignore 规则路径写错(`runs/*` 应为 `pipeline/runs/*`)所致,已在 PR#7 修复并 `git rm --cached` 移出跟踪(本地文件保留)。
@@ -123,3 +126,16 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 - 12-02 keyflags 全量覆盖、C2a 三阈值数据集、论文骨架、分析工具链 04-09
 - 12-03 助教确认可用预训练权重
 - 12-08 B0/B1 完成(PotassiumFl);E5 架构实验就绪;曦源调研结论入库
+- 12-10 E3 完成(切片负结果)
+- 12-13/14 E1/E2/E12 完成(aurora-wy):P2 分化效应发现
+- 12-15 gitignore 修复(历史保留);E5 首轮(评测口径有误)
+- 12-18 **D 完成 → 解耦谱系四点闭合**;C-sch1/A3 完成(负结果);E5 重跑(conf 修复);**kf_filter bug 修复(val/test 误过滤)**
+- 12-18 论文 7 页 + PPT 17 页(尝试全景叙事)
+
+## 9. 经验教训(给后来人)
+
+1. **数据构建脚本的 split 处理要显式写死**:kf_filter 默认过滤了 val/test,一轮实验(40 min GPU)因此作废。任何生成数据集的脚本,重建后第一件事是核对三个 split 的帧数与基线一致。
+2. **评测口径必须对齐**:E5 首轮大类掉分是 conf 0.25 vs 0.001;E3 与 B0 主表不同口径也要在 caption 注明。自定义评测脚本优先复用 ultralytics 的 AP 实现。
+3. **研究代码先 smoke**:D 解耦头按 8.3 写、环境是 8.4,parse_model 不给自定义头注入通道 —— 组员先跑 1 epoch smoke 才没浪费全量训练。
+4. **负结果要带机理**:B1/D/E3/C-sch1/A3 全是负结果,但每个都有解释,合起来支撑了"共享胜出"的主结论 —— 这比一个孤立的正结果更有说服力。
+
