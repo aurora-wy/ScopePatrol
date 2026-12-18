@@ -9,6 +9,7 @@ cleansight-yolo/unified_6cls_cp/
 # Generated keyframe flags (rebuild via pipeline/03_build_keyflags.py)
 cleansight-yolo/keyflags/
 # LS exports (source data, not for git; teammates get from LS)
+cleansight-yolo/ls_exports/
 data/
 cleansight-yolo/**/*.jpg
 cleansight-yolo/**/*.png

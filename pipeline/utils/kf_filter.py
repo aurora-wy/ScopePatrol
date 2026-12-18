@@ -20,8 +20,12 @@ def keyframe_fraction(label_path, flags_root):
     return sum(1 for f in flags if f == "1") / len(flags)
 
 
-def build_filtered_dataset(src, dst, flags_root, threshold=0.5):
-    """按关键帧占比过滤(硬链接图片 + 拷标签),并改写 data.yaml 的 path。"""
+def build_filtered_dataset(src, dst, flags_root, threshold=0.5, filter_splits=("train",)):
+    """按关键帧占比过滤(硬链接图片 + 拷标签),并改写 data.yaml 的 path。
+
+    ⚠️ 默认只过滤 train;val/test 必须与 B0 完全一致,否则指标不可比。
+    (2026-12-18 修正:此前 val/test 也被过滤,C2a 首轮是在简单子集上评测的。)
+    """
     src, dst = Path(src), Path(dst)
     if dst.exists():
         shutil.rmtree(dst)
@@ -31,7 +35,7 @@ def build_filtered_dataset(src, dst, flags_root, threshold=0.5):
         (dst / "labels" / split).mkdir(parents=True, exist_ok=True)
         for lbl in sorted((src / "labels" / split).glob("*.txt")):
             total += 1
-            frac = keyframe_fraction(lbl, flags_root)
+            frac = keyframe_fraction(lbl, flags_root) if split in filter_splits else 1.0
             if lbl.stat().st_size > 0 and frac < threshold:
                 continue
             kept += 1
@@ -55,3 +59,5 @@ if __name__ == "__main__":
     import sys
     src, dst, flags, thr = sys.argv[1:5]
     build_filtered_dataset(src, dst, flags, float(thr))
+    for s in ("train", "val", "test"):
+        print(f"  {s}: {len(list((Path(dst) / 'images' / s).glob('*.jpg')))}")
