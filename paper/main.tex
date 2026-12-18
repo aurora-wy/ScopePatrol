@@ -170,7 +170,7 @@ Exp & mAP50 & mAP & AP$_{small}$ & hand & ctrl & mid & syr & distal & brush & FP
 \midrule
 B0 single 6-cls & 0.377 & 0.120 & 0.051 & 0.802 & 0.577 & 0.415 & 0.352 & 0.112 & 0.006 & 1076 & 9.43 \\
 B1 dual-model & 0.338 & 0.119 & 0.031 & 0.817 & 0.537 & 0.356 & 0.180 & 0.138 & 0.000 & 540 & 18.86 \\
-D dual-head & . & . & . & . & . & . & . & . & . & . & . \\
+D dual-head & 0.325 & 0.110 & 0.043 & 0.783 & 0.444 & 0.319 & 0.373 & 0.031 & 0.000 & 625 & 9.36 \\
 E1 +P2 & 0.385 & 0.133 & 0.046 & 0.805 & 0.488 & 0.462 & 0.483 & 0.066 & 0.004 & 80 & 8.92 \\
 E2 960$^\dagger$ & 0.349 & 0.136 & 0.016 & 0.718 & 0.559 & 0.522 & 0.230 & 0.061 & 0.003 & 95 & 9.43 \\
 E12 P2+960$^\dagger$ & 0.383 & 0.135 & 0.027 & 0.751 & 0.526 & 0.429 & 0.535 & 0.050 & 0.008 & 76 & 8.92 \\
@@ -186,7 +186,9 @@ E5 two-stage & . & . & . & . & . & . & . & . & . & . & . \\
 
 \subsection{Splitting the model by object size hurts}\label{sec:exp-b1}
 
-B1 is worse than B0 on every aggregate (0.338 vs.\ 0.377 mAP50; AP$_{small}$ 0.031 vs.\ 0.051) while doubling parameters and halving FPS (Table~\ref{tab:main}). The small-object model in isolation is weak -- on the six-class val set it reaches 0.043 mAP50 -- because it is trained on a quarter of the data with a quarter of the classes and loses the large objects that provide scene context. The only class that benefits is distal end (0.112$\rightarrow$0.138), and it does not compensate. We conclude that the production system's split is an engineering convenience rather than an accuracy-optimal design, and that decoupling must preserve shared features -- which is what the dual-head design D tests.
+B1 is worse than B0 on every aggregate (0.338 vs.\ 0.377 mAP50; AP$_{small}$ 0.031 vs.\ 0.051) while doubling parameters and halving FPS (Table~\ref{tab:main}). The small-object model in isolation is weak -- on the six-class val set it reaches 0.043 mAP50 -- because it is trained on a quarter of the data with a quarter of the classes and loses the large objects that provide scene context. The only class that benefits is distal end (0.112$\rightarrow$0.138), and it does not compensate. We conclude that the production system's split is an engineering convenience rather than an accuracy-optimal design.
+
+The partially decoupled variant D -- one backbone, two heads with independent assigners and losses, the small head on P2--P4 -- does not rescue this. It scores 0.325 mAP50, below both B0 and B1, and its small head fails to reproduce the syringe gain that E1 obtains from the same P2 features under a shared head (0.373 vs.\ 0.483). Splitting the assigner appears to weaken the training signal available to each head rather than to focus it, while the anchor cost of P2 is still paid (FPS 625 vs.\ 1076). Together with E1, this isolates where the P2 gain actually comes from: additional positive samples for mid-small objects under a \emph{shared} assignment, not decoupling as such. Across all four decoupling configurations we tried -- shared (B0), shared with a finer head (E1), partially decoupled (D), fully decoupled (B1) -- sharing wins.
 
 \subsection{A P2 head helps mid-small objects, not the smallest}\label{sec:exp-p2}
 

@@ -245,7 +245,7 @@ def ppt_spectrum():
         d.polygon([(x2,y2),(x2-14,y2-8),(x2-14,y2+8)], fill=col)
     designs = [
         ("B0 单模型", "共享 100%", [(0,0,0,0,0,0)], "mAP 0.377"),
-        ("D 双检测头", "共享 backbone", "DUAL", "… 进行中"),
+        ("D 双检测头", "共享 backbone", "DUAL", "mAP 0.325"),
         ("B1 双模型", "共享 0%", [(0,0,0),(1,1,1)], "mAP 0.338"),
     ]
     # 三列示意
@@ -276,7 +276,7 @@ def ppt_spectrum():
                 arrow(x0+120, yy+35, x0+170, yy+35)
                 box(x0+170, yy, 70, 70, "head", (200,60,60), f=font(18))
             d.text((x0+60, cy+205), "两套独立权重", fill=(120,120,120), font=f_l)
-        d.text((x0, 430), score, fill=(192,0,0) if "0.3" in score else (150,150,150), font=font(34))
+        d.text((x0, 430), score, fill=(192,0,0), font=font(34))
     # 箭头带:共享程度递减
     d.line([(60, 540), (W-60, 540)], fill=(192,0,0), width=4)
     d.polygon([(W-60,540),(W-80,530),(W-80,550)], fill=(192,0,0))

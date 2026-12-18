@@ -22,7 +22,7 @@
 | E4 | B0 + mosaic_off(曦源探针:对 distal_end 有利) | `python 01_train.py unified_6cls --exp E4` + 在 01_train.py 加 mosaic 透传(或直接改 config) | 待跑 |
 | E5/R1 | 两阶段 ROI 分类救援(改架构:大类=B0,小类=滑窗+ResNet18+聚类成框;曦源生产路线的可出框版) | `python 10_roi_rescue.py build` → `train runs/E5_rescue` → `eval runs/E5_rescue runs/B0/weights/best.pt` | ✅ 裁片就绪(train 正样本 distal 10,345 / syr 7,644 / brush 1,945 + bg 46,392);等 GPU train+eval |
 | E3 | B0 + SAHI 切片推理(推理侧,无训练) | `python 05_tiled_eval.py runs/B0/weights/best.pt unified_6cls --tile 320 --imgsz 640 --limit 100000` | ✅ 完成(12-10,PotassiumFl) |
-| D | 解耦双检测头 | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D` | 待跑(先 smoke) |
+| D | 解耦双检测头 | `python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D` | ✅ 完成(12-18,PotassiumFl,PR#8;含 D-smoke) |
 | C2a | 噪声感知·数据级(关键帧占比过滤) | 数据集已预生成(见下 C2a 小节) | 待跑 |
 | C-cap1 | 模型容量 yolo11m | python 01_train.py unified_6cls --weights yolo11m.pt --exp C-cap1 | 待跑 |
 | C-sch1 | 日程包:cos lr + label smoothing + close_mosaic | 透传后 --cos_lr --label_smoothing 0.1 --close_mosaic 10 | 待透传 |
@@ -78,6 +78,7 @@ python 01_train.py unified_6cls_kf50 --exp C2a
 | 12-08 | B1 | 同卡 | **0.338**(合并后) | hand 0.817 / ctrl 0.537 / mid 0.356 / syr 0.180 / distal 0.138 / brush 0.000;AP_small 0.031 | **双模型分组完败 B0**:mAP50 -0.039、AP_small 近半、参数 18.86M vs 9.43M、FPS 540 vs 1076 —— "分组=工程妥协"假设被证伪,解耦谱系研究价值成立 |
 | 12-14 | E2(960) | 同卡 | **0.349** | hand 0.718 / ctrl 0.559 / mid 0.522 / syr 0.230 / distal 0.061 / brush 0.003;AP_small 0.016 | 低于 B0(0.377),全类下降 |
 | 12-14 | E12(P2+960) | 同卡 | **0.383** | hand 0.751 / ctrl 0.526 / mid 0.429 / **syr 0.535(全场最佳)** / distal 0.050 / brush 0.008;AP_small 0.027 | syr 继续受益于 P2;distal 仍无起色 |
+| 12-18 | D(解耦双头) | 同卡 | **0.325** | hand 0.783 / ctrl 0.444 / mid 0.319 / syr 0.373 / distal 0.031 / brush 0.000;AP_small 0.043;FPS 625;参数 9.36M | **解耦谱系四点完整**:B0 0.377 > E1 0.385(仅 syr)> B1 0.338 ≈ D 0.325。D 比 B1 还低且 syringe 未复现 E1 的收益 —— 小头带 P2 却没继承收益,提示拆分 assigner 后每头各自训练信号变弱(P2 锚点代价仍在)。**结论:在本数据上,任何形式的检测解耦都不如共享;P2 的收益来自共享头下的额外正样本,而非解耦本身**。注:D 的实现为研究代码(组员已修 8.4 兼容),不排除更精细的 loss 平滑可改善 |
 
 **⚠️ E2/E12 混淆标注(论文必写)**:两个实验因显存所限用 **batch=4**(B0 为 batch=16 @640),小 batch 的 BN 统计噪声会系统性压低指标;负结果应解读为"batch=4 + 960 组合失败",不能归因于分辨率本身。复跑条件:batch ≥12(需更大显存)或 imgsz 800 折中。当前证据链:P2 对 syringe(+0.13~0.18)稳定有效、对 distal_end 无效;高分辨率未兑现预期。
 | 12-13 | E1(P2 头) | 同卡 | **0.385** | hand 0.805 / ctrl 0.488 / mid 0.462 / **syr 0.483(+0.131!)** / **distal 0.066(-0.046)** / brush 0.004;AP_small 0.046;FPS 1076→80;参数 8.9M | **方向分化**:P2 救回 syringe(中-小尺寸),但 distal_end 反而更差(P=0.673 但 R=0.038);@640 下 distal(~20px)本属 P3 管辖,P2 新增锚点引入竞争噪声;**结论:P2 需配高分辨率才对最小类生效 → E12(P2+960)成为关键实验**;FPS 降 13 倍是 P2 锚点数代价 |

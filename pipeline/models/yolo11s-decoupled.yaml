@@ -4,7 +4,7 @@
 # 各自独立 assigner / loss(见 utils/dualhead.py 的 DecoupledLoss),
 # 推理时两头解码后拼成统一 6 类输出(小目标类分数 +3 偏移)。
 # 用法:python 01_train.py unified_6cls --model models/yolo11s-decoupled.yaml --exp D
-⚠️ 研究代码:依赖 utils/dualhead.py 注册 DualDetect;上 GPU 先跑 smoke test(见 experiment-registry.md)。
+# 研究代码:依赖 utils/dualhead.py 注册 DualDetect;上 GPU 先跑 smoke test(见 experiment-registry.md)。
 
 nc: 6
 scales:
