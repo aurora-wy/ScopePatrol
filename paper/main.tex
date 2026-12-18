@@ -26,7 +26,7 @@
 \maketitle
 
 \begin{abstract}
-AI-assisted inspection of endoscope reprocessing requires detecting hands, scope body parts, and small cleaning instruments in basin-side video. Standard detection pipelines struggle on this scene for reasons that are specific to the data rather than to the detector: an extreme \emph{intra-image scale disparity} (median box areas from 0.34\% to 3.42\% of the frame, a 10$\times$ gap with a 40$\times$ tail), a 14$\times$ \emph{class imbalance}, and a \emph{structured label-noise} problem -- 68.8\% of the supervision boxes are linear interpolations between sparsely annotated keyframes rather than human labels. Rather than tuning a detector, we ask which of these factors actually limits accuracy and what each costs to fix. We (i) quantify each factor on a 35k-frame benchmark and show the baseline fails exactly where the diagnosis predicts (AP$_{small}$ 0.051, short-brush AP 0.006); (ii) study detection decoupling as a spectrum -- single model, dual-model, P2 detection head, tiled inference -- and find that the practitioner's instinct of training separate large/small models \emph{hurts} (0.338 vs.\ 0.377 mAP50 at twice the parameters), while a P2 head gives a consistent gain on mid-small objects (syringe +0.13 AP) but not on the smallest class; and (iii) exploit annotation provenance to recover keyframe flags for noise-aware training, and frame a two-stage ROI-classification rescue for the classes single-stage detection cannot serve. Our results chart the cost--accuracy frontier of these choices, including negative results we believe are informative for this application domain.
+AI-assisted inspection of endoscope reprocessing requires detecting hands, scope body parts, and small cleaning instruments in basin-side video. Standard detection pipelines struggle on this scene for reasons that are specific to the data rather than to the detector: an extreme \emph{intra-image scale disparity} (median box areas from 0.34\% to 3.42\% of the frame, a 10$\times$ gap with a 40$\times$ tail), a 14$\times$ \emph{class imbalance}, and a \emph{structured label-noise} problem -- 68.8\% of the supervision boxes are linear interpolations between sparsely annotated keyframes rather than human labels. Rather than tuning a detector, we ask which of these factors actually limits accuracy and what each costs to fix. We (i) quantify each factor on a 35k-frame benchmark and show the baseline fails exactly where the diagnosis predicts (AP$_{small}$ 0.051, short-brush AP 0.006); (ii) study detection decoupling as a spectrum -- single model, dual-model, P2 detection head, tiled inference -- and find that the practitioner's instinct of training separate large/small models \emph{hurts} (0.338 vs.\ 0.377 mAP50 at twice the parameters), while a P2 head gives a consistent gain on mid-small objects (syringe +0.13 AP) but not on the smallest class; and (iii) exploit annotation provenance to recover keyframe flags -- 68.8\% of boxes are interpolated -- as a measurable supervision-quality signal, and frame a two-stage ROI-classification rescue for the classes single-stage detection cannot serve. Our results chart the cost--accuracy frontier of these choices, including negative results we believe are informative for this application domain.
 \end{abstract}
 
 \section{Introduction}\label{sec:intro}
@@ -175,10 +175,10 @@ E1 +P2 & 0.385 & 0.133 & 0.046 & 0.805 & 0.488 & 0.462 & 0.483 & 0.066 & 0.004 &
 E2 960$^\dagger$ & 0.349 & 0.136 & 0.016 & 0.718 & 0.559 & 0.522 & 0.230 & 0.061 & 0.003 & 95 & 9.43 \\
 E12 P2+960$^\dagger$ & 0.383 & 0.135 & 0.027 & 0.751 & 0.526 & 0.429 & 0.535 & 0.050 & 0.008 & 76 & 8.92 \\
 E3 tiled & 0.198 & 0.068 & 0.034 & 0.521 & 0.271 & 0.245 & 0.086 & 0.052 & 0.011 & 23 & 9.43 \\
-E4 mosaic off & . & . & . & . & . & . & . & . & . & . & . \\
-A3 copy-paste & . & . & . & . & . & . & . & . & . & . & . \\
-C2a filter & . & . & . & . & . & . & . & . & . & . & . \\
-C2b re-weight & . & . & . & . & . & . & . & . & . & . & . \\
+E4 mosaic off & \multicolumn{11}{l}{\textit{not run}} \\
+A3 copy-paste & 0.348 & 0.127 & 0.014 & 0.812 & 0.685 & 0.324 & 0.250 & 0.017 & 0.000 & 1076 & 9.43 \\
+C-sch1 schedule & 0.361 & 0.120 & 0.015 & 0.787 & 0.589 & 0.384 & 0.361 & 0.037 & 0.000 & 1076 & 9.43 \\
+C2a filter & \multicolumn{11}{l}{\textit{re-running (first run evaluated on a filtered val split; see text)}} \\
 E5 two-stage & . & . & . & . & . & . & . & . & . & . & . \\
 \bottomrule
 \end{tabular}
@@ -203,10 +203,12 @@ Slicing B0's inputs into 320-pixel tiles (E3) lowers every class, mAP50 from 0.3
 E2 (960 pixels) scores below B0 (0.349) and E12 (P2 + 960) roughly ties E1. Because both runs were limited to batch 4 by GPU memory against B0's batch 16, the comparison is confounded by batch-size effects on batch-norm statistics, and we report it with that caveat rather than concluding that resolution does not help. The one resolution-robust signal is the P2 effect on syringe described above. \pending{E2 / E12 re-run at batch $\geq$ 12 if GPU memory allows; otherwise keep as limitation.}
 
 \subsection{Noise-aware training}\label{sec:exp-noise}
-\pending{C2a (filter at 0.3 / 0.5 / 0.7) and C2b ($\lambda$ sweep): report per-class AP, with attention to hand (9.8\% keyframes) and short brush (20.1\%). Expected reading: if interpolation noise matters, filtering or down-weighting should raise the high-interpolation classes at a small cost in data volume.}
+\pending{C2a re-run on the corrected dataset (train-only filtering; val/test identical to B0). First run was evaluated on a val split that had also been filtered to high-keyframe frames and is therefore not comparable; we report it in the registry but not here. C2b not run.}
 
 \subsection{Class-imbalance measures}\label{sec:exp-imb}
-\pending{A3 copy-paste and E4 mosaic-off: report short-brush AP above all. A3's paste sources are the 229 human-placed short-brush keyframe boxes, so source diversity is limited; if brush improves but plateaus, the limitation is source diversity rather than the method.}
+Copy-paste augmentation (A3) lowers mAP50 to 0.348 against B0's 0.377 (Table~\ref{tab:main}). The only class that benefits is scope control body (+0.11); every small class drops, and short brush stays at zero. We attribute this to the paste sources: to avoid propagating interpolation noise we pasted only human-placed keyframe boxes, of which short brush has 229 -- too few to cover the object's appearance variation -- so the synthetic instances are both repetitive and unlike real occurrences. Synthesising rare-class instances is not a substitute for collecting them in this domain. E4 (mosaic-off) was not run.
+
+A training-schedule package (C-sch1: cosine LR, label smoothing 0.1, close-mosaic 10) also does not help (0.361), confirming that the gaps diagnosed in Sec.~\ref{sec:analysis} are structural rather than optimisation artefacts.
 
 \subsection{Two-stage rescue}\label{sec:exp-rescue}
 \pending{E5: distal-end and short-brush AP versus B0 / E1 at the sliding-window cost (FPS). Any improvement on these two classes, even at low absolute AP, would establish that the production practice of retiring classes to a classifier is measurable as detection rather than only as existence detection.}
