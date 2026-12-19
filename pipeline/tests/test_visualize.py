@@ -1,15 +1,18 @@
 """Run with python -m unittest discover -s pipeline/tests."""
 import csv
 import importlib
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 vis = importlib.import_module("06_visualize")
@@ -57,9 +60,59 @@ class ReportTests(unittest.TestCase):
         labels = self.root / "six/labels/val"
         images.mkdir(parents=True)
         labels.mkdir(parents=True)
+        self.config = self.root / "six/data.yaml"
+        self.config.write_text(yaml.safe_dump({"names": vis.NAMES}), encoding="utf-8")
         for stem, label in [("a", "4 .5 .5 .2 .1"), ("b", "4 .5 .5 .2 .1"), ("c", "")]:
             Image.new("RGB", (100, 100)).save(images / f"{stem}.jpg")
             (labels / f"{stem}.txt").write_text(label, encoding="utf-8")
+
+    def test_mapping_uses_ids_instead_of_yaml_order(self):
+        names = dict(reversed(list(enumerate(vis.NAMES))))
+        for mapping in (names, {str(i): v for i, v in names.items()}):
+            self.config.write_text(yaml.safe_dump({"names": mapping, "nc": 6}, sort_keys=False),
+                                   encoding="utf-8")
+            vis.validate_classes(self.config)
+
+    def test_incompatible_classes_fail_before_loading_either_source(self):
+        swapped = [vis.NAMES[1], vis.NAMES[0], *vis.NAMES[2:]]
+        for data in ({"names": dict(enumerate(vis.NAMES[3:])), "nc": 3},
+                     {"names": swapped}, {"names": vis.NAMES, "nc": 3},
+                     {"names": dict(enumerate(vis.NAMES, 1))}, {}):
+            self.config.write_text(yaml.safe_dump(data), encoding="utf-8")
+            for source in ("runs/B0_val/predictions.json", "runs/E1/weights/best.pt"):
+                with self.subTest(data=data, source=source), redirect_stderr(io.StringIO()) as err:
+                    with self.assertRaises(SystemExit) as failure:
+                        vis.main([source, "six"])
+                    self.assertEqual(failure.exception.code, 2)
+                    self.assertIn("data.yaml", err.getvalue())
+                    self.assertFalse(self.runs.exists())
+
+    def test_zero_detections_require_confirmation_and_count_all_misses(self):
+        path = self.runs / "B0_val/predictions.json"
+        path.parent.mkdir(parents=True)
+        path.write_text("[]", encoding="utf-8")
+        out = self.runs / "B0/vis"
+        with self.assertRaisesRegex(ValueError, "--allow-empty-predictions"):
+            vis.main([str(path), "six"])
+        self.assertFalse(out.exists())
+        with self.assertWarnsRegex(UserWarning, "零检出"):
+            vis.main([str(path), "six", "--allow-empty-predictions"])
+        matrix = (out / "confusion.md").read_text(encoding="utf-8")
+        self.assertIn("| scope_distal_end | 0 | 0 | 0 | 0 | 0 | 0 | 2 |", matrix)
+        report = (out / "scale_recall.md").read_text(encoding="utf-8")
+        self.assertIn("| ≥2% | 2 | 0 | 0.0% |", report)
+        self.assertIn("| <0.2% | 0 | 0 | - |", report)
+
+    def test_confirmation_never_accepts_malformed_predictions(self):
+        path = self.runs / "B0_val/predictions.json"
+        path.parent.mkdir(parents=True)
+        for invalid in ("", "[", "{}", "null", '""', "[null]", "[{}]",
+                        '[{"file_name":"a.jpg","category_id":5,"bbox":[1,2],"score":0.5}]'):
+            with self.subTest(invalid=invalid):
+                path.write_text(invalid, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    vis.main([str(path), "six", "--allow-empty-predictions"])
+                self.assertFalse((self.runs / "B0/vis").exists())
 
     def test_b0_json_and_e1_live_share_reports(self):
         # a: correct, b: below threshold, c: false positive on an empty frame.

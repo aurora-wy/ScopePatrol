@@ -9,10 +9,13 @@ import argparse
 import csv
 import hashlib
 import json
+import math
+import warnings
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import yaml
 from PIL import Image, ImageDraw
 
 from utils.common import DATASETS, RUNS
@@ -98,19 +101,45 @@ def match(gts, preds, width, height, thr=0.5):
     return conf, (counts, hits)
 
 
-def load_predictions(path, images):
+def validate_classes(path):
+    """按类别 ID 校验 YOLO 的列表或映射，不依赖 YAML 键的书写顺序。"""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "names" not in data:
+        raise ValueError(f"{path} 缺少类别映射 names")
+    names = data["names"]
+    if isinstance(names, dict):
+        # 兼容整数 ID 和带引号的数字 ID，拒绝缺号和重复映射。
+        if len(names) != len(NAMES) or any(type(k) not in (int, str) for k in names):
+            raise ValueError(f"{path} 类别数量或 ID 不符合 unified_6cls")
+        names = [names.get(i, names.get(str(i))) for i in range(len(NAMES))]
+    if data.get("nc", len(NAMES)) != len(NAMES) or names != NAMES:
+        raise ValueError(f"{path} 类别数量或顺序不符合 unified_6cls，按 ID 应为 {NAMES}，实际为 {names}")
+
+
+def load_predictions(path, images, *, allow_empty=False):
     """读取本项目 val JSON 中的原图像素 xywh 和从 1 开始的类别 ID。"""
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rows, list):
+        raise ValueError(f"{path} 预测 JSON 顶层必须是数组")
+    if not rows:
+        if not allow_empty:
+            raise ValueError(f"{path} 为 []，确认推理已完成且零检出后可加 --allow-empty-predictions")
+        warnings.warn(f"{path} 为 []，按全程零检出统计，所有真实框计为 miss", stacklevel=2)
     by_name = defaultdict(list)
     names = {img.name for img in images}
-    for row in json.loads(path.read_text(encoding="utf-8")):
+    for index, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or not (row.get("file_name") or "image_id" in row)
+                or type(row.get("category_id")) is not int
+                or not isinstance(row.get("bbox"), list) or len(row["bbox"]) != 4
+                or not all(type(v) in (int, float) and math.isfinite(v)
+                           for v in [*row["bbox"], row.get("score")])):
+            raise ValueError(f"{path} 第 {index} 条预测结构或数值无效")
         name = row.get("file_name") or f"{row['image_id']}.jpg"
         c = row["category_id"] - 1
-        if name not in names or c not in range(len(NAMES)):
+        if not isinstance(name, str) or name not in names or c not in range(len(NAMES)):
             raise ValueError(f"预测与数据集不匹配: {name}, category_id={c + 1}")
         x, y, w, h = row["bbox"]
         by_name[name].append((x, y, x + w, y + h, row["score"], c))
-    if not by_name:
-        raise ValueError(f"预测文件为空: {path}")
     return by_name
 
 
@@ -149,10 +178,16 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0, help="0 表示全量，正数用于等距抽样预览")
     ap.add_argument("--conf", type=float, default=0.25, help="最低预测置信度")
     ap.add_argument("--iou", type=float, default=0.5, help="匹配 GT 的最低 IoU")
+    ap.add_argument("--allow-empty-predictions", action="store_true",
+                    help="仅在确认离线推理完成且全程零检出时，允许预测 JSON 为 []")
     args = ap.parse_args(argv)
     if args.limit < 0 or not 0 < args.iou <= 1 or not 0 <= args.conf <= 1:
         ap.error("要求 limit ≥ 0，0 < iou ≤ 1，0 ≤ conf ≤ 1")
     root = DATASETS / args.group
+    try:
+        validate_classes(root / "data.yaml")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        ap.error(str(exc))
     images = sorted((root / "images" / args.split).glob("*.jpg"))
     if not images:
         ap.error(f"找不到图片: {root / 'images' / args.split}")
@@ -162,10 +197,12 @@ def main(argv=None):
         if args.split != "val" or not source.parent.name.endswith("_val"):
             ap.error("离线预测请使用 runs/<exp>_val/predictions.json 和 val 划分")
         exp = source.parent.name[:-4]
-        cached = load_predictions(source, images)
+        cached = load_predictions(source, images, allow_empty=args.allow_empty_predictions)
         missing = sum(img.name not in cached for img in selected)
         mode = f"val JSON（{missing} 帧无记录，按无预测计）"
     else:
+        if args.allow_empty_predictions:
+            ap.error("--allow-empty-predictions 仅适用于离线预测 JSON")
         from ultralytics import YOLO
         exp = source.parent.parent.name
         model = YOLO(str(source))
