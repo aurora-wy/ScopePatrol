@@ -124,7 +124,7 @@ def main():
         for c, row in conf.items():
             for k, v in row.items():
                 total_conf[c][k] += v
-        for k in buckets:
+        for k in bk:
             buckets[k] += bk[k]
             hits[k] += ht[k]
         for c, *_ in gts:
