@@ -60,7 +60,7 @@ E5 救援实验的裁片数据(`runs/E5_rescue/crops/`)同在本机不入 git,�
 5. fps 漂移:任何用 LS 帧号的脚本必须过 lsexport.py 的 fps_scale(cleansight 踩过的坑)
 6. 改动走 dev 分支 PR,别直接 push main
 
-## 5. 论文状态
+## 5. 论文状态 → 详见 [PAPER-HANDOVER.md](PAPER-HANDOVER.md)(论文已交接给组员)
 
 - `paper/main.tex` → `main.pdf`:**7 页完整正文**(本机 pdflatex 编译通过),含 5 张图(数据集样例/关键帧噪声/尺度差/B0 逐类崩塌/cost-accuracy)与 10 行主表;**提交前换官方 CVPR2027 模板**(文件头有说明)
 - 剩余 `\pending`:仅 C2a(§5.5,待重跑)与 E5(§5.7,待 thr 扫描)两处;D/E4/C2b 已按"未跑/负结果"写实
