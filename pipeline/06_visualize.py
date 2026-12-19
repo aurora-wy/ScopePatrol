@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""
-可视化套件(答辩 §6 / 论文定性分析):
-  (1) 逐类检测画廊:每类挑最好/最差各几张,画 GT(绿)与预测(红)框存图;
-  (2) 混淆矩阵:val 预测与 GT 在 IoU>=0.5 下匹配后的类别混淆计数;
-  (3) 尺度-召回曲线:GT 框按面积分桶,逐桶算召回(检测难度的直观展示)。
+"""六类检测画廊、混淆矩阵和按 GT 相对面积统计的召回率。默认处理整个验证集。
 
-用法(pipeline/ 下,卡上跑;依赖 torch/ultralytics/PIL/matplotlib):
-    python 06_visualize.py runs/B0/weights/best.pt unified_6cls --limit 800
-输出:runs/<exp>/vis/{gallery,confusion.md,scale_recall.md,...}
+在 pipeline/ 下使用权重或 02_validate.py 保存的预测：
+    python 06_visualize.py runs/B0/weights/best.pt unified_6cls
+    python 06_visualize.py runs/E1_val/predictions.json unified_6cls
 """
 import argparse
-from collections import defaultdict
+import csv
+import hashlib
+import json
+from bisect import bisect_right
+from collections import Counter, defaultdict
 from pathlib import Path
+
+from PIL import Image, ImageDraw
 
 from utils.common import DATASETS, RUNS
 
 NAMES = ["hand", "scope_control_body", "scope_mid_section",
          "syringe", "scope_distal_end", "short_brush"]
-COLORS = {}          # matplotlib 色板按类分配
+BINS = ("<0.2%", "0.2-0.5%", "0.5-2%", "≥2%")
+EDGES = (0.002, 0.005, 0.02)
 
 
 def _iou(a, b):
@@ -28,27 +31,24 @@ def _iou(a, b):
     return inter / ua if ua > 0 else 0.0
 
 
-def load_gt(img_path):
-    lbl = (img_path.parents[2] / "labels" / img_path.parent.name /
-           (img_path.stem + ".txt"))
+def load_gt(label, width, height):
+    """统一数据集的空标签文件代表背景。缺少文件或标注损坏时停止统计。"""
     out = []
-    if lbl.exists():
-        from PIL import Image
-        with Image.open(img_path) as im:
-            W, H = im.size
-        for line in lbl.read_text(encoding="utf-8").splitlines():
-            p = line.split()
-            if len(p) < 5:
-                continue
-            c = int(p[0])
-            cx, cy, w, h = (float(v) for v in p[1:5])
-            out.append((c, (cx - w / 2) * W, (cy - h / 2) * H,
-                        (cx + w / 2) * W, (cy + h / 2) * H))
+    for line in label.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        cls, cx, cy, w, h = line.split()
+        c = int(cls)
+        cx, cy, w, h = map(float, (cx, cy, w, h))
+        if not (c in range(len(NAMES)) and 0 <= cx <= 1 and 0 <= cy <= 1
+                and 0 < w <= 1 and 0 < h <= 1):
+            raise ValueError(f"无效标注 {label}: {line}")
+        out.append((c, (cx - w / 2) * width, (cy - h / 2) * height,
+                    (cx + w / 2) * width, (cy + h / 2) * height))
     return out
 
 
 def draw_boxes(img, gts, preds, dst):
-    from PIL import Image, ImageDraw, ImageFont
     im = Image.open(img).convert("RGB")
     d = ImageDraw.Draw(im)
     for c, x1, y1, x2, y2 in gts:
@@ -60,107 +60,172 @@ def draw_boxes(img, gts, preds, dst):
     im.save(dst)
 
 
-def match(gts, preds, thr=0.5):
-    """返回 (混淆计数, 每桶命中/总数, 每类最佳/最差图)。"""
-    conf = defaultdict(lambda: defaultdict(int))
-    used = [False] * len(preds)
-    area_buckets = {"<0.2%": 0, "0.2-0.5%": 0, "0.5-2%": 0, ">2%": 0}
-    area_hit = {k: 0 for k in area_buckets}
-    for c, x1, y1, x2, y2 in gts:
-        area = (x2 - x1) * (y2 - y1) / (im_W * im_H)
-        b = ("<0.2%" if area < 0.002 else "0.2-0.5%" if area < 0.005
-             else "0.5-2%" if area < 0.02 else ">2%")
-        area_buckets[b] += 1
-        best, bi = thr, -1
-        for i, (px1, py1, px2, py2, s, pc) in enumerate(preds):
-            if used[i]:
+def match(gts, preds, width, height, thr=0.5):
+    """预测按置信度降序一对一匹配同类 GT，再将剩余跨类匹配记入混淆矩阵。"""
+    conf = defaultdict(Counter)
+    assigned, used, correct = set(), set(), set()
+    ordered = sorted(enumerate(preds), key=lambda item: -item[1][4])
+    for same_class in (True, False):
+        for j, pred in ordered:
+            if j in used:
                 continue
-            v = _iou((x1, y1, x2, y2), (px1, py1, px2, py2))
-            if v >= best:
-                best, bi = v, i
-        if bi >= 0:
-            used[bi] = True
-            conf[c][preds[bi][5]] += 1
-            area_hit[b] += 1
-        else:
-            conf[c]["<miss>"] += 1
-    return conf, (area_buckets, area_hit)
+            pc = pred[5]
+            overlap, i = max(
+                ((_iou(gt[1:], pred[:4]), i) for i, gt in enumerate(gts)
+                 if i not in assigned and (gt[0] == pc) == same_class),
+                default=(0, -1))
+            if i < 0 or overlap < thr:
+                continue
+            assigned.add(i)
+            used.add(j)
+            conf[gts[i][0]][pc] += 1
+            if same_class:
+                correct.add(i)
+
+    counts = dict.fromkeys(BINS, 0)
+    hits = dict.fromkeys(BINS, 0)
+    for i, (c, x1, y1, x2, y2) in enumerate(gts):
+        if i not in assigned:
+            conf[c]["miss"] += 1
+        area = (x2 - x1) * (y2 - y1) / (width * height)
+        # 转换像素坐标时的浮点误差不应改变恰好落在边界上的框。
+        bucket = BINS[bisect_right(EDGES, round(area, 12))]
+        counts[bucket] += 1
+        hits[bucket] += int(i in correct)
+    for j, pred in enumerate(preds):
+        if j not in used:
+            conf["background"][pred[5]] += 1
+    return conf, (counts, hits)
 
 
-im_W = im_H = 1        # 画 GT 时由调用方按图设置
+def load_predictions(path, images):
+    """读取本项目 val JSON 中的原图像素 xywh 和从 1 开始的类别 ID。"""
+    by_name = defaultdict(list)
+    names = {img.name for img in images}
+    for row in json.loads(path.read_text(encoding="utf-8")):
+        name = row.get("file_name") or f"{row['image_id']}.jpg"
+        c = row["category_id"] - 1
+        if name not in names or c not in range(len(NAMES)):
+            raise ValueError(f"预测与数据集不匹配: {name}, category_id={c + 1}")
+        x, y, w, h = row["bbox"]
+        by_name[name].append((x, y, x + w, y + h, row["score"], c))
+    if not by_name:
+        raise ValueError(f"预测文件为空: {path}")
+    return by_name
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("weights")
-    ap.add_argument("group")
-    ap.add_argument("--split", default="val")
-    ap.add_argument("--limit", type=int, default=600)
-    args = ap.parse_args()
+def select_images(images, limit):
+    """限制数量时按文件名顺序等距取样，保证两个实验选取相同帧。"""
+    if 0 < limit < len(images):
+        return [images[i * len(images) // limit] for i in range(limit)]
+    return images
 
-    from ultralytics import YOLO
-    model = YOLO(args.weights)
-    imgs = sorted((DATASETS / args.group / "images" / args.split).glob("*.jpg"))[:args.limit]
-    exp = Path(args.weights).parent.parent.name
-    out = RUNS / exp / "vis"
-    (out / "gallery").mkdir(parents=True, exist_ok=True)
 
-    global im_W, im_H
-    total_conf = defaultdict(lambda: defaultdict(int))
-    buckets = defaultdict(int)
-    hits = defaultdict(int)
-    per_img_score = defaultdict(list)      # 类 -> [(ap-ish 分数, img, preds, gts)]
-    for i, img in enumerate(imgs):
-        gts = load_gt(img)
-        if not gts:
-            continue
-        from PIL import Image
-        with Image.open(img) as im:
-            im_W, im_H = im.size
-        r = model.predict(str(img), verbose=False)[0]
-        preds = [(float(b.xyxy[0][0]), float(b.xyxy[0][1]), float(b.xyxy[0][2]),
-                  float(b.xyxy[0][3]), float(b.conf), int(b.cls)) for b in r.boxes]
-        conf, (bk, ht) = match(gts, preds)
-        for c, row in conf.items():
-            for k, v in row.items():
-                total_conf[c][k] += v
-        for k in bk:
-            buckets[k] += bk[k]
-            hits[k] += ht[k]
-        for c, *_ in gts:
-            tp = conf[c].get(c, 0)
-            per_img_score[c].append((tp / max(1, sum(1 for gc, *_ in gts if gc == c)),
-                                     img, preds, gts))
-        if (i + 1) % 100 == 0:
-            print(f"  {i + 1}/{len(imgs)}")
-
-    # 画廊:每类最好/最差
-    for c, items in per_img_score.items():
-        items.sort(key=lambda t: -t[0])
-        for tag, (score, img, preds, gts) in zip(("best", "worst"),
-                                                 (items[0], items[-1]) if items else ()):
-            draw_boxes(img, [g for g in gts if g[0] == c], preds,
-                       out / "gallery" / f"{NAMES[c]}_{tag}.jpg")
-
-    # 混淆矩阵
-    keys = list(range(len(NAMES))) + ["<miss>"]
-    lines = ["# 混淆矩阵(GT 行 / 预测列,IoU>=0.5 匹配后计数)", "",
-             "| GT vs Pred | " + " | ".join(str(NAMES[k]) if k != "<miss>" else k for k in keys) + " |",
-             "|" + "---|" * (len(keys) + 1)]
-    for g in range(len(NAMES)):
-        row = total_conf[g]
-        cells = [str(row.get(k, 0)) for k in keys]
-        lines.append(f"| {NAMES[g]} | " + " | ".join(cells) + " |")
+def write_reports(out, info, matrix, counts, hits):
+    columns = list(range(len(NAMES))) + ["miss"]
+    lines = ["# 混淆矩阵", "", info, "",
+             "行是真实类别，列是预测类别。background 行统计多余预测，miss 列统计未匹配标注。", "",
+             "| GT vs Pred | " + " | ".join(NAMES + ["miss"]) + " |",
+             "|" + "---|" * (len(columns) + 1)]
+    for g, name in [*enumerate(NAMES), ("background", "background")]:
+        lines.append(f"| {name} | " + " | ".join(str(matrix[g][k]) for k in columns) + " |")
     (out / "confusion.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # 尺度-召回
-    lines = ["# 尺度-召回(GT 面积分桶)", "", "| 桶 | GT 数 | 命中 | 召回 |", "|---|---|---|---|"]
-    for k in buckets:
-        n, h = buckets[k], hits[k]
-        lines.append(f"| {k} | {n} | {h} | {h / n:.1%} |" if n else f"| {k} | 0 | 0 | - |")
+    lines = ["# 按真实框面积占比统计召回率", "", info, "",
+             "区间左闭右开。仅同类匹配计为命中，每个标注和预测最多匹配一次。", "",
+             "| 桶 | GT 数 | 命中 | 召回 |", "|---|---|---|---|"]
+    for k in BINS:
+        n, h = counts[k], hits[k]
+        rate = f"{h / n:.1%}" if n else "-"
+        lines.append(f"| {k} | {n} | {h} | {rate} |")
     (out / "scale_recall.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(f"\nwritten: {out}(confusion.md / scale_recall.md / gallery/)")
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("source", type=Path, help="runs/<exp>/weights/best.pt 或 runs/<exp>_val/predictions.json")
+    ap.add_argument("group")
+    ap.add_argument("--split", choices=["train", "val", "test"], default="val")
+    ap.add_argument("--limit", type=int, default=0, help="0 表示全量，正数用于等距抽样预览")
+    ap.add_argument("--conf", type=float, default=0.25, help="最低预测置信度")
+    ap.add_argument("--iou", type=float, default=0.5, help="匹配 GT 的最低 IoU")
+    args = ap.parse_args(argv)
+    if args.limit < 0 or not 0 < args.iou <= 1 or not 0 <= args.conf <= 1:
+        ap.error("要求 limit ≥ 0，0 < iou ≤ 1，0 ≤ conf ≤ 1")
+    root = DATASETS / args.group
+    images = sorted((root / "images" / args.split).glob("*.jpg"))
+    if not images:
+        ap.error(f"找不到图片: {root / 'images' / args.split}")
+    selected = select_images(images, args.limit)
+    source = args.source
+    if source.suffix == ".json":
+        if args.split != "val" or not source.parent.name.endswith("_val"):
+            ap.error("离线预测请使用 runs/<exp>_val/predictions.json 和 val 划分")
+        exp = source.parent.name[:-4]
+        cached = load_predictions(source, images)
+        missing = sum(img.name not in cached for img in selected)
+        mode = f"val JSON（{missing} 帧无记录，按无预测计）"
+    else:
+        from ultralytics import YOLO
+        exp = source.parent.parent.name
+        model = YOLO(str(source))
+        if [model.names[k] for k in range(len(model.names))] != NAMES:
+            ap.error("权重类别顺序与 unified_6cls 不符")
+        cached = None
+        mode = "predict 640"
+
+    if not exp or exp in {".", ".."}:
+        ap.error("无法识别实验名，请使用 runs/<exp>/weights/best.pt 或 runs/<exp>_val/predictions.json")
+    out = RUNS / exp / "vis"
+    if len(selected) < len(images) or args.split != "val":
+        out = out / f"{args.split}-{len(selected)}"
+    if (args.conf, args.iou) != (0.25, 0.5):
+        out = out / f"conf-{args.conf}-iou-{args.iou}"
+    matrix = defaultdict(Counter)
+    counts, hits = Counter(), Counter()
+    examples = defaultdict(list)
+    fingerprint = hashlib.sha256()
+    for i, img in enumerate(selected, 1):
+        with Image.open(img) as im:
+            width, height = im.size
+        gts = load_gt(root / "labels" / args.split / (img.stem + ".txt"), width, height)
+        fingerprint.update(f"{img.name} {width} {height} {gts}\n".encode())
+        if cached is None:
+            result = model.predict(str(img), verbose=False, imgsz=640, conf=args.conf, iou=0.7)[0]
+            preds = [(float(b.xyxy[0][0]), float(b.xyxy[0][1]), float(b.xyxy[0][2]),
+                      float(b.xyxy[0][3]), float(b.conf), int(b.cls)) for b in result.boxes]
+        else:
+            preds = cached.get(img.name, [])
+        preds = [p for p in preds if p[4] >= args.conf]
+        conf, (bk, ht) = match(gts, preds, width, height, args.iou)
+        for c, row in conf.items():
+            matrix[c].update(row)
+        counts.update(bk)
+        hits.update(ht)
+        for c, n in Counter(g[0] for g in gts).items():
+            group_preds = [p for p in preds if p[5] == c]
+            f1 = 2 * conf[c][c] / (n + len(group_preds))
+            highest = max((p[4] for p in group_preds), default=0)
+            examples[c].append((f1, highest, img, group_preds, [g for g in gts if g[0] == c]))
+        if i % 100 == 0:
+            print(f"  {i}/{len(selected)}")
+
+    gallery = out / "gallery"
+    gallery.mkdir(parents=True, exist_ok=True)
+    with (gallery / "frames.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["class", "selection", "source", "F1"])
+        for c, items in sorted(examples.items()):
+            items.sort(key=lambda item: (-item[0], -item[1], item[2].name))
+            for tag, (score, _, img, preds, gts) in (("best", items[0]), ("worst", items[-1])):
+                draw_boxes(img, gts, preds, gallery / f"{NAMES[c]}_{tag}.jpg")
+                writer.writerow([NAMES[c], tag, img.name, score])
+
+    info = (f"{exp} · {args.group}/{args.split} · {len(selected)}/{len(images)} 帧 · "
+            f"{mode} · conf ≥ {args.conf:g} · IoU ≥ {args.iou:g} · "
+            f"帧与标注指纹 {fingerprint.hexdigest()[:16]}")
+    write_reports(out, info, matrix, counts, hits)
+    print(f"{info}\nwritten: {out} (confusion.md / scale_recall.md / gallery/)")
 
 
 if __name__ == "__main__":

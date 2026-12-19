@@ -57,3 +57,19 @@ bash pipeline/run_e_series.sh E12 0
 使用 Ultralytics 8.3 时，安装 `faster-coco-eval` 即可在验收报告中补算 `AP_small`。
 
 固定训练 batch 时，验证默认沿用 `SCOPEPATROL_BATCH`。如需单独降低验证显存，可设置 `SCOPEPATROL_VAL_BATCH`。如果训练已保存 `best.pt`，可直接补验证，例如 `SCOPEPATROL_VAL_BATCH=1 bash pipeline/run_e_series.sh E1 0 --val-only`。
+
+## B0 与 E1 可视化
+
+在 `pipeline/` 下运行。推荐复用各自的独立验证预测，两个命令都不需要 GPU：
+
+```bash
+python 06_visualize.py runs/B0_val/predictions.json unified_6cls
+python 06_visualize.py runs/E1_val/predictions.json unified_6cls
+```
+
+也可将第一个参数换成 `runs/B0/weights/best.pt` 或 `runs/E1/weights/best.pt` 现场推理（640，NMS IoU 0.7）。同一组对比请统一预测来源、验证集、置信度和匹配阈值。JSON 使用本项目 `02_validate.py` 导出的原图像素 xywh 和从 1 开始的类别 ID，缺少预测的帧仍计入召回分母。
+
+- 默认全量 val，`--conf 0.25 --iou 0.5`。按置信度降序优先匹配同类且 IoU 达标的未匹配 GT，再统计跨类混淆。只有同类匹配计入对应面积桶的命中。该固定阈值召回与 COCO AP_small 分开报告。
+- `runs/<exp>/vis/` 下的 `scale_recall.md` 和 `confusion.md` 记录帧数、模式、阈值和帧与标注指纹。比较前确认两组指纹一致，当前完整 val 为 5,173 帧、22,544 个 GT。旧版把跨类匹配也算作命中，需用新脚本同时重算 B0 和 E1。
+- `gallery/frames.csv` 记录每类按单帧 F1 选出的高低分样例及源文件名。两组的最佳帧可能不同，同帧展示请按源文件名对齐。
+- `--limit 300` 按文件名顺序等距预览，`--limit 0` 处理全量。预览、非 val 划分和自定义阈值的输出放在独立子目录。
