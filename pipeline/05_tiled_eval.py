@@ -147,11 +147,16 @@ def ap_per_class(preds_by_img, gts_by_img, iou_thr=0.5):
             fp += not is_tp
             recs.append(tp / n_gt[c] if n_gt[c] else 0)
             precs.append(tp / (tp + fp))
+        # 召回率不变时不能跳过当前点，否则高分 TP 后面的低分 FP 会把 AP 算成 0。
+        # 用召回率右侧的最大精确率做包络积分。
         ap = 0.0
-        for i in range(len(recs)):
-            if i + 1 < len(recs) and recs[i + 1] == recs[i]:
-                continue
-            ap += precs[i] * (recs[i] - (recs[i - 1] if i else 0))
+        mrec = [0.0] + recs + [1.0]
+        mpre = [0.0] + precs + [0.0]
+        for i in range(len(mpre) - 2, -1, -1):
+            mpre[i] = max(mpre[i], mpre[i + 1])
+        for i in range(1, len(mrec)):
+            if mrec[i] != mrec[i - 1]:
+                ap += (mrec[i] - mrec[i - 1]) * mpre[i]
         aps[NAMES[c] if c < len(NAMES) else c] = ap
     for c, n in n_gt.items():
         aps.setdefault(NAMES[c] if c < len(NAMES) else c, 0.0)

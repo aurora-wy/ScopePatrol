@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """E5 小滑窗对照。推理网格与训练裁片分开，不改 10_roi_rescue 的训练常量。
 
-先对同一批 val 前 300 帧做网格覆盖（CPU）。64/64 或 64/16 有真实框能到 IoU 0.5
-才加载现有 ResNet18，比较外接框合并与同类 NMS。报告写到 runs/E5_rescue/smallwin/，
-不覆盖 report.md。
+先对验证集做全量网格覆盖，再按 sorted_imgs[i * N // 300] 均匀抽 300 帧。
+64/64 或 64/16 有真实框能到 IoU 0.5 才加载现有 ResNet18，比较外接框合并与同类 NMS。
+报告写到 runs/E5_rescue/smallwin/，不覆盖 report.md。几何覆盖率不是检测召回率。
 """
 import statistics
 import sys
@@ -86,8 +86,11 @@ def cover(imgs):
             med = statistics.median(vals) if vals else 0
             if hit:
                 any_hit = True
-            lines.append(f"- {NAMES[c]}: n={len(vals)} median maxIoU={med:.3f} "
-                         f"IoU≥0.5 {hit}/{len(vals)}")
+            if not vals:
+                lines.append(f"- {NAMES[c]}: n=0，无法评估")
+            else:
+                lines.append(f"- {NAMES[c]}: n={len(vals)} median maxIoU={med:.3f} "
+                             f"几何覆盖 IoU≥0.5 {hit}/{len(vals)}")
         lines.append(f"- 无重叠 {outside}/{n}; 框伸出网格右侧 {right}; 伸出底部 {bottom}")
         lines.append("")
         rows.extend(lines)
@@ -236,7 +239,9 @@ def write_eval(window, stride, imgs, union_p, nms_p, gts, tiled,
     lines = [
         f"# E5 小滑窗 {window}/{stride}",
         "",
-        f"val 前 {len(imgs)} 帧; 分类输入 128; 阈值 {THR}; 大类=B0 conf 0.001",
+        f"均匀抽样 {len(imgs)} 帧，sorted_imgs[i * N // {len(imgs)}]; "
+        f"分类输入 128; 阈值 {THR}; 大类=B0 conf 0.001",
+        "AP50 使用修正后的 ap_per_class 包络积分。下表是检测 AP，不是几何覆盖率。",
         f"设备 {dev_name}; 窗口数 {n_win}; 耗时 {elapsed:.1f}s; "
         f"每帧 {elapsed / max(1, len(imgs)) * 1000:.0f} ms",
         f"IoU≥0.5 的真实框中，真类概率>{THR}: {cls_hit}/{cls_n}",
@@ -247,26 +252,52 @@ def write_eval(window, stride, imgs, union_p, nms_p, gts, tiled,
     ]
     for name in NAMES:
         lines.append(f"| {name} | {au.get(name, 0):.3f} | {an.get(name, 0):.3f} |")
-    path = OUT / f"report_win{window}_stride{stride}_limit{len(imgs)}.md"
+    path = OUT / f"report_win{window}_stride{stride}_uniform{len(imgs)}.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(f"written: {path}")
 
 
-def main():
-    limit = int(sys.argv[1]) if len(sys.argv) > 1 else 300
-    imgs = sorted((DATASETS / "unified_6cls" / "images" / "val").glob("*.jpg"))[:limit]
-    OUT.mkdir(parents=True, exist_ok=True)
-    rows, passed = cover(imgs)
-    text = ["# E5 小滑窗网格覆盖", "",
-            f"val 前 {len(imgs)} 帧，只统计 syringe / distal / brush。",
-            "IoU≥0.5 的比例是候选框覆盖能力，不是检测召回。", ""]
+def write_coverage(path, title, sample_note, rows, passed):
+    text = ["# E5 小滑窗网格覆盖", "", title, sample_note,
+            "只统计 syringe / distal / brush。",
+            "IoU≥0.5 的比例是几何覆盖率，不是检测召回率。零样本类别无法评估。", ""]
     text.extend(rows)
     text.append(f"进入 GPU 的网格: {passed or '无'}")
-    (OUT / f"coverage_limit{len(imgs)}.md").write_text("\n".join(text) + "\n", encoding="utf-8")
+    path.write_text("\n".join(text) + "\n", encoding="utf-8")
     print("\n".join(text))
+    print(f"written: {path}")
+
+
+def main():
+    limit = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+    all_imgs = sorted((DATASETS / "unified_6cls" / "images" / "val").glob("*.jpg"))
+    if limit <= 0 or limit >= len(all_imgs):
+        imgs = all_imgs
+        sample_note = f"全量验证集 {len(all_imgs)} 帧。"
+    else:
+        imgs = [all_imgs[i * len(all_imgs) // limit] for i in range(limit)]
+        sample_note = (f"均匀抽样 {limit}/{len(all_imgs)}，"
+                       f"sorted_imgs[i * {len(all_imgs)} // {limit}]，i=0..{limit - 1}。")
+    OUT.mkdir(parents=True, exist_ok=True)
+    full_rows, full_passed = cover(all_imgs)
+    write_coverage(OUT / "coverage_full.md",
+                   f"全量验证集 {len(all_imgs)} 帧。",
+                   "取样方式：按文件名排序后的全部验证图。",
+                   full_rows, full_passed)
+    rows, passed = cover(imgs)
+    write_coverage(OUT / f"coverage_uniform{len(imgs)}.md",
+                   f"验证集抽样 {len(imgs)} 帧。",
+                   sample_note, rows, passed)
+    (OUT / "coverage_limit300.md").write_text(
+        "# E5 小滑窗网格覆盖\n\n"
+        "旧报告按文件名取前 300 帧，这批只有内镜头端，注射器和短毛刷为 0，"
+        "不能用来判断 64 像素网格。改看 coverage_full.md 和 coverage_uniform300.md。\n",
+        encoding="utf-8")
     if not passed:
-        print("没有 64 像素网格能达到 IoU 0.5，停止，不上 GPU。")
+        print("抽样上没有 64 像素网格能达到 IoU 0.5，停止，不上 GPU。")
+        if full_passed:
+            print(f"全量覆盖已通过的网格待测: {full_passed}")
         return
     eval_grids(imgs, passed)
 
