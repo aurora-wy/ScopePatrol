@@ -15,6 +15,7 @@
 | 编号 | 内容 | 命令(pipeline/ 下) | 状态 |
 |------|------|--------------------|------|
 | B0 | 单模型 6 类基线,默认超参 | `python 01_train.py unified_6cls --exp B0` | ✅ 完成(12-08,PotassiumFl) |
+| B0-b4-s0 | 标准 YOLO11s，640、batch 4，与 E1 配对 | `python 01_train.py unified_6cls --model yolo11s.pt --imgsz 640 --batch 4 --epochs 100 --exp B0-b4-s0` → `python 02_validate.py B0-b4-s0 --batch 1` | 12-20 已完成（aurora-wy，seed 0） |
 | B1 | 双模型分组(曦源现状) | `python 01_train.py group1_large --exp B1_large` + `group2_small --exp B1_small` | ✅ 完成(12-08,PotassiumFl,PR#3) |
 | E1 | B0 + P2 检测头 | python 01_train.py unified_6cls --model models/yolo11s-p2.yaml --exp E1 | ✅ 完成(12-13,aurora-wy,PR#5) |
 | E2 | B0 + 高分辨率 960 | `python 01_train.py unified_6cls --imgsz 960 --exp E2` | ✅ 完成(12-14,aurora-wy,PR#6;⚠️ batch=4 见结果表注) |
@@ -33,11 +34,11 @@
 
 ### 后续排期
 
-详见 [GPU 实验交接 §7.2](HANDOVER.md)。先做 E5 小窗和 B0-b4-s0，再按剩余机时做 E3 放大切片、C2b 单轮检查和 C2a 阈值实验。以下按方向登记，不代表执行顺序。
+详见 [GPU 实验交接 §7.2](HANDOVER.md)。B0-b4-s0 已完成独立验证。以下按方向登记，执行前先核对已有报告。
 
 | 待做方向 | 对照与依赖 |
 |---|---|
-| B0-b4-s0 与 P2 配对复验 | 补 640 同批量基线，再给 B0/E1/E2/E12 补配对种子 |
+| P2 配对复验 | 已补齐 640、batch 4、seed 0 的标准模型，按资源补充 640 和 960 的配对种子 |
 | E5 小窗、E3 放大与切片训练 | 分离窗口尺寸、步长、合并方式，补测 E12 切片 |
 | C2a-t30 / t70、C2b | 固定验证集。C2b 先修路径，比较 λ=1、0.5、0.3、0.7 |
 | A6 / C-frz1 | 分别用 --scale 0.9 或 --freeze 10，逐项训练 |
@@ -94,6 +95,8 @@ t70 的注射器和短刷训练框分别只剩 46 和 45，这两类验证 AP50 
 | 日期 | 编号 | GPU | val mAP50 | 关键逐类 AP | 备注 |
 |------|------|-----|-----------|------------|------|
 | 12-08 | B0 | 远程卡(53 min,epoch 29 早停) | **0.377** | hand 0.802 / ctrl 0.577 / mid 0.415 / syr 0.352 / **distal 0.112** / **brush 0.006**;AP_small 0.051 | 全默认超参,协议合规;验收 FAIL 符合预期——小类崩塌即论文动机 |
+| 12-20 | [B0-b4-s0](../pipeline/runs/B0-b4-s0/acceptance_report.md) | RTX 4090 | **0.384** | hand 0.807 / ctrl 0.553 / mid 0.489 / syr 0.294 / distal 0.158 / brush 0.004 | 640、batch 4，训练 37 轮（第 17 轮最佳），验证 5,173 帧、22,544 个标注，mAP50–95 0.140，AP_small 0.035 |
+| 12-13 | [E1](../pipeline/runs/E1/acceptance_report.md) | RTX 4090 | **0.385** | hand 0.805 / ctrl 0.488 / mid 0.462 / syr 0.483 / distal 0.066 / brush 0.004 | 640、batch 4，P2 头，mAP50–95 0.133，AP_small 0.046 |
 | 12-08 | B1 | 同卡 | **0.338**(合并后) | hand 0.817 / ctrl 0.537 / mid 0.356 / syr 0.180 / distal 0.138 / brush 0.000;AP_small 0.031 | **双模型分组完败 B0**:mAP50 -0.039、AP_small 近半、参数 18.86M vs 9.43M、FPS 540 vs 1076 —— "分组=工程妥协"假设被证伪,解耦谱系研究价值成立 |
 | 12-14 | E2(960) | 同卡 | **0.349** | hand 0.718 / ctrl 0.559 / mid 0.522 / syr 0.230 / distal 0.061 / brush 0.003;AP_small 0.016 | 低于 B0(0.377),全类下降 |
 | 12-14 | E12(P2+960) | 同卡 | **0.383** | hand 0.751 / ctrl 0.526 / mid 0.429 / **syr 0.535(全场最佳)** / distal 0.050 / brush 0.008;AP_small 0.027 | syr 继续受益于 P2;distal 仍无起色 |
@@ -107,6 +110,6 @@ t70 的注射器和短刷训练框分别只剩 46 和 45，这两类验证 AP50 
 | 12-18 | C-cap1(yolo11m) | 同卡 | 0.375 | hand 0.810 / ctrl 0.449 / **mid 0.627(+0.21)** / syr 0.194 / **distal 0.159(+0.047)** / brush —;AP_small — | ≈ B0(0.377):**容量不是瓶颈**。mid 大涨、distal 小涨,但 syr 大跌(−0.16)—— 大模型重新分配了容量,最小类仍不行。yolo11m 参数 ~20M、训练时间×2,性价比低 |
 | 12-18 | E4(mosaic off) | 同卡 | 0.337 | hand 0.803 / ctrl 0.375 / mid 0.384 / syr 0.389 / distal 0.059;AP_small — | < B0。**曦源探针的 distal +0.027 未复现**(0.059 vs 0.112);ctrl −0.20。mosaic 在全量训练下仍是正则化主力,关掉弊大于利。干净的负结果 |
 
-**⚠️ E2/E12 混淆标注(论文必写)**:两个实验因显存所限用 **batch=4**(B0 为 batch=16 @640),小 batch 的 BN 统计噪声会系统性压低指标;负结果应解读为"batch=4 + 960 组合失败",不能归因于分辨率本身。复跑条件:batch ≥12(需更大显存)或 imgsz 800 折中。当前证据链:P2 对 syringe(+0.13~0.18)稳定有效、对 distal_end 无效;高分辨率未兑现预期。
-| 12-13 | E1(P2 头) | 同卡 | **0.385** | hand 0.805 / ctrl 0.488 / mid 0.462 / **syr 0.483(+0.131!)** / **distal 0.066(-0.046)** / brush 0.004;AP_small 0.046;FPS 1076→80;参数 8.9M | **方向分化**:P2 救回 syringe(中-小尺寸),但 distal_end 反而更差(P=0.673 但 R=0.038);@640 下 distal(~20px)本属 P3 管辖,P2 新增锚点引入竞争噪声;**结论:P2 需配高分辨率才对最小类生效 → E12(P2+960)成为关键实验**;FPS 降 13 倍是 P2 锚点数代价 |
+**P2 配对比较**　同为 batch 4、seed 0，按 P2 版减标准版计算。640 下（E1 − B0-b4-s0）mAP50 为 +0.001，注射器 AP50 为 +0.189，头端为 −0.092，短刷按三位小数持平。960 下（E12 − E2）三类 AP50 分别变化 +0.305、−0.011、+0.005。两组中注射器均提高，头端均降低。每个配置只有一次结果，尚不能判断统计显著性。原 B0 使用 batch 16，单独保留作历史参照。
+
 | 12-10 | E3 | RTX 4090 | **0.198**(切片) | hand 0.521 / ctrl 0.271 / mid 0.245 / syr 0.086 / distal 0.052 / brush 0.011;AP_small 0.034 | 同脚本整图 mAP50 0.342、mAP50-95 0.113、AP_small 0.054、FPS 125;切片 FPS 23、参数 9.43M。tile 320、overlap 0.25、val 全量 5173。六类 AP@0.5 全部下降。主表 B0 的 0.377 来自 `model.val()`,与这一列不是同一次推理。**解读:负结果 = 整图@640 训练与 tile@320 推理的尺度分布错配,佐证 E1(网络内尺度处理)优于无重训练盲切片;论文写为"slicing without retraining is not free"** |
