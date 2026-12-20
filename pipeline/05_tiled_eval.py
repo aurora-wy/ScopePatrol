@@ -91,13 +91,17 @@ def predict_tiled(model, img, imgsz, tile, overlap, conf=0.10, nms_thr=0.5,
     for y0 in ys:
         for x0 in xs:
             crop = im.crop((x0, y0, x0 + tile, y0 + tile))
-            rs = model.predict(crop, imgsz=tile, verbose=False, conf=conf, iou=0.7, max_det=300)
+            # 裁片边长和网络输入分开。Ultralytics 把框还原到裁片像素，再加回全图偏移。
+            rs = model.predict(crop, imgsz=imgsz, verbose=False, conf=conf, iou=0.7, max_det=300)
             if not rs:
                 continue
             r = rs[0]
             infer_ms += float((getattr(r, "speed", None) or {}).get("inference") or 0.0)
             for b in r.boxes:
                 bx1, by1, bx2, by2 = (float(v) for v in b.xyxy[0])
+                if min(bx1, by1) < -1 or max(bx2, by2) > tile + 1:
+                    raise RuntimeError(
+                        f"裁片框超出裁片坐标: {(bx1, by1, bx2, by2)} tile={tile} imgsz={imgsz}")
                 dets.append((bx1 + x0, by1 + y0, bx2 + x0, by2 + y0,
                              float(b.conf), int(b.cls)))
     kept = nms(dets, nms_thr)
@@ -240,7 +244,10 @@ def main():
     ap.add_argument("--overlap", type=float, default=0.25)
     ap.add_argument("--split", default="val")
     ap.add_argument("--limit", type=int, default=500)
-    ap.add_argument("--imgsz", type=int, default=640)
+    ap.add_argument("--imgsz", type=int, default=640,
+                    help="整图和裁片送入网络的边长。裁片边长由 --tile 决定")
+    ap.add_argument("--out", default="",
+                    help="报告目录名，默认 tiled_eval/<权重实验名>")
     args = ap.parse_args()
 
     from ultralytics import YOLO
@@ -248,8 +255,10 @@ def main():
     imgs = sorted((DATASETS / args.group / "images" / args.split).glob("*.jpg"))[:args.limit]
     print(f"eval {len(imgs)} images ({args.split})")
 
+    import time
     full_p, tiled_p, gts = {}, {}, {}
     full_ms = tiled_ms = 0.0
+    wall0 = time.perf_counter()
     for i, img in enumerate(imgs):
         gts[img] = load_gt(img)
         full_p[img], dt = predict_full(model, img, args.imgsz, conf=0.001, return_time=True)
@@ -260,6 +269,7 @@ def main():
         tiled_ms += dt_t
         if (i + 1) % 50 == 0:
             print(f"  {i + 1}/{len(imgs)}")
+    wall_s = time.perf_counter() - wall0
 
     scored = {
         "full": val_metrics(full_p, gts),
@@ -270,11 +280,13 @@ def main():
     scored["tiled"]["fps"] = 1000.0 * n / tiled_ms if tiled_ms else None
 
     exp = Path(args.weights).parent.parent.name
-    out_dir = RUNS / "tiled_eval" / exp
+    out_dir = RUNS / "tiled_eval" / (args.out or exp)
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [f"# 切片推理对比(E3)· {exp}",
-             f"tile={args.tile} overlap={args.overlap} split={args.split} n={len(imgs)}",
+             f"tile={args.tile} imgsz={args.imgsz} overlap={args.overlap} "
+             f"split={args.split} n={len(imgs)}",
              "conf=0.001,AP 用 Ultralytics 公式;AP_small 为 COCO area<32²;FPS 只计推理。",
+             f"完整耗时 {wall_s:.1f}s，含整图与切片推理、读图和写报告前的评测。",
              "",
              "| 指标 | 整图 | 切片 | Δ |", "|---|---|---|---|"]
     for key, label, spec in (("map50", "mAP50", ".3f"), ("map", "mAP50-95", ".3f"),
@@ -288,6 +300,35 @@ def main():
     for c in NAMES:
         f, t = scored["full"]["ap50"][c], scored["tiled"]["ap50"][c]
         lines.append(f"| {c} | {f:.3f} | {t:.3f} | {t - f:+.3f} |")
+    lines += ["", "边界框：没有任何一块裁片完整包含该真实框。命中：同类预测 IoU≥0.5。",
+              "", "| 类别 | 边界框 | 边界命中 | 内部框 | 内部命中 |",
+              "|---|---|---|---|---|"]
+    for ci, name in enumerate(NAMES):
+        edge_n = edge_hit = in_n = in_hit = 0
+        for img in imgs:
+            from PIL import Image
+            with Image.open(img) as im:
+                W, H = im.size
+            step = max(1, int(args.tile * (1 - args.overlap)))
+            ys = list(range(0, max(1, H - args.tile + 1), step)) + (
+                [H - args.tile] if H > args.tile else [0])
+            xs = list(range(0, max(1, W - args.tile + 1), step)) + (
+                [W - args.tile] if W > args.tile else [0])
+            tiles = [(x0, y0, x0 + args.tile, y0 + args.tile) for y0 in ys for x0 in xs]
+            for c, x1, y1, x2, y2 in gts[img]:
+                if c != ci:
+                    continue
+                inside = any(x1 >= tx1 and y1 >= ty1 and x2 <= tx2 and y2 <= ty2
+                             for tx1, ty1, tx2, ty2 in tiles)
+                hit = any(p[5] == c and iou(p[:4], (x1, y1, x2, y2)) >= 0.5
+                          for p in tiled_p[img])
+                if inside:
+                    in_n += 1
+                    in_hit += hit
+                else:
+                    edge_n += 1
+                    edge_hit += hit
+        lines.append(f"| {name} | {edge_n} | {edge_hit} | {in_n} | {in_hit} |")
     (out_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(f"\nwritten: {out_dir / 'report.md'}")
